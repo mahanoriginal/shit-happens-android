@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>SHIT HAPPENS — Offline Party Game</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <div class="bg-grid" aria-hidden="true"></div>
+  <canvas id="fx-canvas" class="fx-canvas" aria-hidden="true"></canvas>
+  <div id="emote-layer" class="emote-layer" aria-hidden="true"></div>
+  <div id="toast-container" class="toast-container"></div>
+
+  <header class="topbar">
+    <div class="topbar-brand">
+      <span class="brand-logo">💩</span>
+      <span class="brand-title">SHIT HAPPENS <span class="brand-sub">OFFLINE</span></span>
+    </div>
+    <div class="topbar-actions">
+      <span id="net-pill" class="net-pill hidden">● Live</span>
+      <button id="btn-rules" type="button" class="btn-ghost btn-icon">📖</button>
+      <button id="btn-mute" type="button" class="btn-ghost btn-icon">🔊</button>
+    </div>
+  </header>
+
+  <main class="app-shell">
+    <!-- ==================== 1. LANDING SCREEN ==================== -->
+    <section id="screen-landing" class="screen landing-screen">
+      <div class="hero-block">
+        <div class="hero-pills">
+          <span class="pill pill-yellow" id="total-cards-badge">85 PROMPTS • 204 CARDS</span>
+          <span class="pill pill-lime">NO INTERNET NEEDED</span>
+          <span class="pill pill-red">18+ UNCENSORED</span>
+        </div>
+        <h1 class="hero-title">OUT-MISERY <span class="text-yellow">YOUR</span> SQUAD.</h1>
+        <p class="hero-sub">
+          Host an offline room over <b>Hotspot</b> AND <b>Bluetooth</b> at the same time. Connect 3–7+ friends in the same room with zero internet.
+        </p>
+        <div id="device-status-bar" class="device-status-bar"></div>
+      </div>
+
+      <div class="landing-card">
+        <div class="profile-row">
+          <div class="field-group">
+            <label for="input-name">YOUR NAME</label>
+            <input id="input-name" type="text" maxlength="18" placeholder="e.g. ChaosGremlin" autocomplete="off" />
+          </div>
+          <div class="field-group">
+            <label>AVATAR</label>
+            <div id="avatar-picker" class="avatar-picker"></div>
+          </div>
+        </div>
+
+        <div class="divider"></div>
+
+        <!-- HOST HYBRID OFFLINE ROOM -->
+        <div class="action-box action-box-primary" style="margin-bottom: 14px;">
+          <h3>🚀 Host Offline Group Room</h3>
+          <p>Opens <b>Hotspot Auto-Discovery</b> AND <b>7 Bluetooth channels</b> simultaneously so friends can join however they want.</p>
+          <button id="btn-host-offline" type="button" class="btn-primary btn-xl btn-full">HOST ROOM (HOTSPOT + BLUETOOTH) 🔥</button>
+          <button id="btn-open-hotspot-settings" type="button" class="btn-ghost btn-sm btn-full" style="margin-top:4px;">⚙️ Open Phone Hotspot Settings</button>
+        </div>
+
+        <!-- JOIN VIA HOTSPOT OR BLUETOOTH -->
+        <div class="landing-grid">
+          <div class="action-box">
+            <h3>📶 Join via Hotspot</h3>
+            <p>Connect to the host's Mobile Hotspot (or same Wi-Fi) and tap their room on the radar.</p>
+            <button id="btn-open-join-hotspot" type="button" class="btn-secondary btn-full">FIND HOTSPOT ROOM →</button>
+          </div>
+          <div class="action-box">
+            <h3>🔵 Join via Bluetooth</h3>
+            <p>No hotspot? Connect directly to the host's phone over Bluetooth.</p>
+            <button id="btn-open-join-bt" type="button" class="btn-secondary btn-full">FIND BLUETOOTH HOST →</button>
+          </div>
+        </div>
+
+        <div class="local-bar">
+          <span>Only one phone? Pass it around:</span>
+          <button id="btn-play-local" type="button" class="btn-ghost-yellow">🎮 Local Pass-and-Play</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 1B. JOIN VIA HOTSPOT RADAR ==================== -->
+    <section id="screen-join-hotspot" class="screen join-screen hidden">
+      <div class="lobby-header">
+        <div>
+          <span class="eyebrow">HOTSPOT / WI-FI RADAR</span>
+          <h2 class="screen-heading">Nearby Rooms</h2>
+        </div>
+        <button id="btn-back-hotspot" type="button" class="btn-ghost">← Back</button>
+      </div>
+
+      <div class="panel" style="margin-bottom: 16px;">
+        <div class="panel-head">
+          <h3>Auto-Discovered Rooms</h3>
+          <button id="btn-rescan-hotspot" type="button" class="btn-ghost-yellow btn-sm">🔄 Rescan</button>
+        </div>
+        <div id="hotspot-rooms-list" class="discovered-list"></div>
+      </div>
+
+      <div class="panel">
+        <h3 style="margin-bottom:8px;">Manual IP Fallback</h3>
+        <p class="panel-hint">If your phone's hotspot blocks auto-discovery, type the IP shown on the host's screen (usually 192.168.43.1):</p>
+        <div class="join-row">
+          <input id="input-manual-ip" type="text" placeholder="192.168.43.1" value="192.168.43.1" />
+          <button id="btn-manual-ip-join" type="button" class="btn-primary">CONNECT</button>
+        </div>
+      </div>
+
+      <div id="hotspot-join-status" class="landing-status hidden"></div>
+    </section>
+
+    <!-- ==================== 1C. JOIN VIA BLUETOOTH ==================== -->
+    <section id="screen-join-bluetooth" class="screen join-screen hidden">
+      <div class="lobby-header">
+        <div>
+          <span class="eyebrow">BLUETOOTH MULTI-CLIENT</span>
+          <h2 class="screen-heading">Select Host Phone</h2>
+        </div>
+        <button id="btn-back-bt" type="button" class="btn-ghost">← Back</button>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h3>Paired &amp; Nearby Phones</h3>
+          <div style="display:flex;gap:8px;">
+            <button id="btn-bt-perms" type="button" class="btn-ghost btn-sm">🔑 Perms</button>
+            <button id="btn-scan-bt" type="button" class="btn-primary btn-sm">🔍 Scan Nearby</button>
+          </div>
+        </div>
+        <p class="panel-hint">Tap the host's phone below to join their room directly over Bluetooth.</p>
+        <div id="bt-devices-list" class="discovered-list"></div>
+      </div>
+
+      <div id="bt-join-status" class="landing-status hidden"></div>
+    </section>
+
+    <!-- ==================== 2. LOBBY SCREEN ==================== -->
+    <section id="screen-lobby" class="screen lobby-screen hidden">
+      <div class="lobby-header">
+        <div>
+          <span class="eyebrow">SHARED OFFLINE LOBBY</span>
+          <h2 class="screen-heading">Waiting Room</h2>
+        </div>
+        <button id="btn-leave-lobby" type="button" class="btn-danger-ghost btn-sm">Leave</button>
+      </div>
+
+      <!-- Host Connection Card -->
+      <div id="lobby-host-beacon" class="host-beacon-card hidden">
+        <div class="hb-row">
+          <div>
+            <span class="eyebrow">📶 HOTSPOT / LAN IP</span>
+            <div id="host-ip-display" class="host-ip-big">192.168.43.1</div>
+          </div>
+          <button id="btn-lobby-hotspot-settings" type="button" class="btn-secondary btn-sm">⚙️ Hotspot</button>
+        </div>
+        <div class="hb-row" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);">
+          <div>
+            <span class="eyebrow">🔵 BLUETOOTH HOST</span>
+            <div id="host-bt-display" class="host-bt-sub">Ready</div>
+          </div>
+          <button id="btn-bt-discoverable" type="button" class="btn-ghost-yellow btn-sm">📡 Discoverable</button>
+        </div>
+      </div>
+
+      <div class="lobby-grid">
+        <div class="lobby-col">
+          <div class="panel">
+            <div class="panel-head">
+              <h3>Players</h3>
+              <span id="lobby-player-count" class="badge badge-yellow">1/12</span>
+            </div>
+            <div id="lobby-players" class="lobby-players"></div>
+            <div id="local-add-player-box" class="local-add-box hidden">
+              <input id="input-local-player" type="text" maxlength="18" placeholder="Add local player..." />
+              <button id="btn-add-local-player" type="button" class="btn-secondary btn-sm">+ Add</button>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h3>🃏 Inside-Joke Card Studio</h3>
+              <button id="btn-toggle-custom" type="button" class="btn-ghost btn-sm">+ Add</button>
+            </div>
+            <p class="panel-hint">Sneak custom cards or prompts roasting your friends into the deck!</p>
+            <div id="custom-builder-box" class="custom-card-form hidden">
+              <label class="mini-label">Custom Disaster Card ("-ing" phrasing)</label>
+              <div class="cc-row-split-resp">
+                <input id="cr-text" type="text" maxlength="150" placeholder="e.g. texting your ex while drunk at 3 AM" />
+                <input id="cr-emoji" type="text" maxlength="4" value="🃏" />
+                <button id="btn-add-custom-response" type="button" class="btn-primary btn-sm">+ Card</button>
+              </div>
+              <label class="mini-label" style="margin-top:8px;">Custom Prompt (use _____ for the blank)</label>
+              <div class="cc-row-split-prompt">
+                <input id="cp-text" type="text" maxlength="180" placeholder="e.g. You hate it when you go on holiday and end up _____." />
+                <button id="btn-add-custom-prompt" type="button" class="btn-secondary btn-sm">+ Prompt</button>
+              </div>
+            </div>
+            <div id="custom-items-list" class="custom-cards-list"></div>
+          </div>
+        </div>
+
+        <div class="lobby-col">
+          <div class="panel">
+            <div class="panel-head">
+              <h3>Match Settings</h3>
+              <span id="lobby-deck-count" class="badge badge-dim">85 prompts • 204 cards</span>
+            </div>
+            <div class="settings-grid">
+              <div class="setting-row">
+                <label for="setting-handsize">Cards Per Hand</label>
+                <select id="setting-handsize">
+                  <option value="3" selected>3 Cards (Tight Hand)</option>
+                  <option value="5">5 Cards (Standard)</option>
+                  <option value="7">7 Cards (Big Chaos)</option>
+                  <option value="10">10 Cards (Max Options)</option>
+                </select>
+              </div>
+              <div class="setting-row">
+                <label for="setting-target">Points to Win</label>
+                <select id="setting-target">
+                  <option value="5" selected>Quick (5 Points)</option>
+                  <option value="7">Standard (7 Points)</option>
+                  <option value="10">Marathon (10 Points)</option>
+                  <option value="0">Endless</option>
+                </select>
+              </div>
+              <div class="setting-row">
+                <label for="setting-timer">Round Timer</label>
+                <select id="setting-timer">
+                  <option value="0" selected>Off (Chill Pace)</option>
+                  <option value="30">30 Seconds</option>
+                  <option value="45">45 Seconds</option>
+                  <option value="60">60 Seconds</option>
+                </select>
+              </div>
+            </div>
+            <h4 class="subhead">Active Card Packs</h4>
+            <div id="lobby-packs" class="packs-list"></div>
+          </div>
+
+          <div class="lobby-cta-box">
+            <button id="btn-start-game" type="button" class="btn-primary btn-xl btn-full">START GAME 🔥</button>
+            <div id="guest-wait-msg" class="guest-wait hidden">Waiting for the host to start...</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 3. ACTIVE GAME SCREEN ==================== -->
+    <section id="screen-game" class="screen game-screen hidden">
+      <div class="game-bar">
+        <div class="game-bar-left">
+          <span id="game-round" class="badge badge-yellow">R1</span>
+          <span id="game-hand-badge" class="badge badge-dim">3 CARDS</span>
+          <span id="game-target-info" class="badge badge-dim">TO 5 PTS</span>
+          <span id="game-timer" class="badge badge-red hidden">⏱ 30s</span>
+        </div>
+        <div class="game-bar-right">
+          <button id="btn-host-force" type="button" class="btn-ghost-yellow btn-sm hidden">⚡ Reveal</button>
+          <button id="btn-toggle-log" type="button" class="btn-ghost btn-sm">💬</button>
+          <button id="btn-leave-game" type="button" class="btn-danger-ghost btn-sm">✕</button>
+        </div>
+      </div>
+
+      <div id="players-strip" class="players-strip"></div>
+      <div id="phase-banner" class="turn-banner"></div>
+
+      <div class="stage-wrap">
+        <div id="prompt-card" class="prompt-card"></div>
+      </div>
+
+      <div id="local-curtain" class="local-curtain hidden">
+        <h3 id="local-curtain-title">Pass phone to Player</h3>
+        <p id="local-curtain-sub">Tap below to secretly view your hand.</p>
+        <button id="btn-local-reveal" type="button" class="btn-primary btn-xl">REVEAL MY SCREEN 👀</button>
+      </div>
+
+      <div id="section-picking" class="picking-section hidden">
+        <div id="locked-in-box" class="locked-in-box hidden">
+          <span class="eyebrow">LOCKED IN</span>
+          <div id="locked-card-preview" class="locked-card-preview"></div>
+          <p class="panel-hint">Hidden until everyone picks!</p>
+        </div>
+
+        <div id="hand-area">
+          <div class="hand-toolbar">
+            <h3>Your Private Hand</h3>
+            <div class="hand-toolbar-btns">
+              <button id="btn-reroll-hand" type="button" class="btn-ghost btn-sm">🔄 Dump (1)</button>
+              <button id="btn-lock-card" type="button" class="btn-primary btn-sm" disabled>TAP A CARD</button>
+            </div>
+          </div>
+          <div id="hand-grid" class="hand-grid"></div>
+        </div>
+      </div>
+
+      <div id="section-table" class="table-section hidden">
+        <div class="table-head-row">
+          <h3 id="table-heading" class="subhead">ANONYMOUS SUBMISSIONS</h3>
+        </div>
+        <div id="submissions-grid" class="submissions-grid"></div>
+        <div class="table-next-wrap">
+          <button id="btn-next-round" type="button" class="btn-primary btn-xl btn-full hidden">NEXT ROUND →</button>
+        </div>
+      </div>
+
+      <div class="emote-bar-wrap">
+        <div id="emote-bar" class="emote-bar"></div>
+      </div>
+
+      <aside id="side-drawer" class="side-drawer">
+        <div class="drawer-head">
+          <h3>Log &amp; Chat</h3>
+          <button id="btn-close-drawer" type="button" class="btn-ghost btn-sm">✕</button>
+        </div>
+        <div id="game-log-list" class="game-log-list"></div>
+        <div class="drawer-chat">
+          <input id="input-chat" type="text" maxlength="140" placeholder="Talk shit..." />
+          <button id="btn-send-chat" type="button" class="btn-primary btn-sm">Send</button>
+        </div>
+      </aside>
+    </section>
+
+    <!-- ==================== 4. GAME OVER SCREEN ==================== -->
+    <section id="screen-gameover" class="screen gameover-screen hidden">
+      <div class="gameover-card">
+        <div id="winner-avatar" class="winner-avatar">🏆</div>
+        <span class="eyebrow">MISERY CHAMPION</span>
+        <h2 id="winner-name" class="winner-name">Player Wins!</h2>
+        <p id="winner-sub" class="winner-sub"></p>
+        <div id="gameover-leaderboard" class="leaderboard"></div>
+        <div class="gameover-actions">
+          <button id="btn-play-again" type="button" class="btn-primary btn-xl btn-full">PLAY AGAIN 🔥</button>
+          <button id="btn-gameover-home" type="button" class="btn-ghost btn-full">Return Home</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="modal-rules" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2>📖 How to Play</h2>
+        <button id="btn-close-rules" type="button" class="btn-ghost btn-sm">✕</button>
+      </div>
+      <div class="modal-body">
+        <ol class="rules-list">
+          <li><b>No Internet Needed:</b> One friend taps <b>Host Room</b> (turns on Hotspot + 7-slot Bluetooth host). Everyone else joins via <b>Hotspot Radar</b> or <b>Bluetooth</b>.</li>
+          <li><b>Private Hands:</b> Everyone gets <b>3 cards</b> (host can set 3, 5, 7, or 10). Only you can see your hand.</li>
+          <li><b>Fill the Blank:</b> Pick the disaster card that makes the prompt hurt the worst and lock it in.</li>
+          <li><b>Anonymous Vote:</b> Chosen cards appear anonymously. Vote on the worst one to award <b>+1 Misery Point</b>!</li>
+        </ol>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="js/ui.js"></script>
+</body>
+</html>

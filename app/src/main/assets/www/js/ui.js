@@ -1,0 +1,1028 @@
+// ============================================================================
+// SHIT HAPPENS OFFLINE ANDROID — UI CONTROLLER
+// Dual Hotspot + Multi-Client Bluetooth Offline Room + Tactile Visual Effects
+// ============================================================================
+
+import { PACK_META, MASTER_PROMPTS, MASTER_RESPONSES } from "./cards.js";
+import { OfflineNetworkManager, getOrCreatePlayerId } from "./network.js";
+import { GameEngine } from "./game.js";
+import { sound } from "./sound.js";
+import { fx } from "./fx.js";
+
+const AVATARS = ["💩", "🤡", "💀", "🔥", "🤮", "😈", "🦝", "🍺", "🧻", "🚨", "🧠", "⚡"];
+const EMOTES = ["💀", "😂", "🤮", "🔥", "🤡", "🚨", "🙏", "💩"];
+
+class AppController {
+  constructor() {
+    this.myId = getOrCreatePlayerId();
+    this.myName = localStorage.getItem("sh_name") || "";
+    this.myAvatar = localStorage.getItem("sh_avatar") || AVATARS[Math.floor(Math.random() * AVATARS.length)];
+    this.role = null; // "host" | "guest" | "local"
+    this.viewState = null;
+    this.selectedCardId = null;
+    this.prevPhaseKey = null;
+    this.timerRAF = null;
+    this.localRevealedPlayerId = null;
+    this.hostInfo = null; // { ip, port, btActive, btName }
+
+    this.discoveredHotspotRooms = new Map(); // ip -> { roomName, hostName, ip, port, players, lastSeen }
+    this.discoveredBtDevices = new Map();    // address -> { name, address, paired }
+
+    this.engine = new GameEngine(() => this._onHostStateUpdate());
+    this.net = new OfflineNetworkManager({
+      onPeerConnected: (peerId, transport, label) => this._onPeerConnected(peerId, transport, label),
+      onPeerDisconnected: (peerId, playerId) => this._onPeerDisconnected(peerId, playerId),
+      onMessage: (data, peerId) => this._onNetMessage(data, peerId),
+      onHotspotRoomFound: (room) => this._onHotspotRoomFound(room),
+      onBluetoothDeviceFound: (dev) => this._onBtDeviceFound(dev),
+      onStatus: (status, detail) => this._onNetStatus(status, detail),
+      onError: (msg) => {
+        this._setJoinStatus("");
+        this.showToast(msg, "error");
+      },
+      onPermissionsUpdated: () => this._refreshDeviceChips()
+    });
+
+    this._cacheDOM();
+    this._bindEvents();
+    fx.init();
+    this._initLanding();
+  }
+
+  _cacheDOM() {
+    this.$ = (id) => document.getElementById(id);
+    this.screens = {
+      landing: this.$("screen-landing"),
+      joinHotspot: this.$("screen-join-hotspot"),
+      joinBluetooth: this.$("screen-join-bluetooth"),
+      lobby: this.$("screen-lobby"),
+      game: this.$("screen-game"),
+      gameover: this.$("screen-gameover")
+    };
+  }
+
+  _initLanding() {
+    this.$("input-name").value = this.myName;
+    this._renderAvatarPicker();
+    this._updateMuteBtn();
+    this.$("total-cards-badge").textContent = `${MASTER_PROMPTS.length} PROMPTS • ${MASTER_RESPONSES.length} CARDS`;
+    this._refreshDeviceChips();
+  }
+
+  _refreshDeviceChips() {
+    const info = this.net.getDeviceInfo();
+    const chip = this.$("device-status-bar");
+    if (!chip) return;
+    chip.innerHTML = `
+      <span class="badge badge-dim">📶 IP: ${this._esc(info.ip)}</span>
+      <span class="badge ${info.btEnabled ? "badge-lime" : "badge-red"}">
+        🔵 BT: ${info.btEnabled ? this._esc(info.btName) : "OFF"}
+      </span>
+    `;
+  }
+
+  _renderAvatarPicker() {
+    const container = this.$("avatar-picker");
+    container.innerHTML = "";
+    AVATARS.forEach((em) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "avatar-btn" + (em === this.myAvatar ? " active" : "");
+      btn.textContent = em;
+      btn.addEventListener("click", () => {
+        sound.playClick();
+        this.myAvatar = em;
+        localStorage.setItem("sh_avatar", em);
+        this._renderAvatarPicker();
+      });
+      container.appendChild(btn);
+    });
+  }
+
+  _bindEvents() {
+    // Top bar
+    this.$("btn-mute").addEventListener("click", () => { sound.toggleMute(); this._updateMuteBtn(); });
+    this.$("btn-rules").addEventListener("click", () => { sound.playClick(); this.$("modal-rules").classList.remove("hidden"); });
+    this.$("btn-close-rules").addEventListener("click", () => { sound.playClick(); this.$("modal-rules").classList.add("hidden"); });
+    this.$("modal-rules").addEventListener("click", (e) => { if (e.target === this.$("modal-rules")) this.$("modal-rules").classList.add("hidden"); });
+
+    // Landing
+    this.$("btn-host-offline").addEventListener("click", () => this.handleHostOfflineRoom());
+    this.$("btn-open-join-hotspot").addEventListener("click", () => this.openHotspotJoinScreen());
+    this.$("btn-open-join-bt").addEventListener("click", () => this.openBluetoothJoinScreen());
+    this.$("btn-play-local").addEventListener("click", () => this.handleStartLocalLobby());
+    this.$("btn-open-hotspot-settings").addEventListener("click", () => { sound.playClick(); this.net.openHotspotSettings(); });
+
+    // Join Hotspot Screen
+    this.$("btn-back-hotspot").addEventListener("click", () => {
+      sound.playClick();
+      this.net.stopHotspotScan();
+      this.showScreen("landing");
+    });
+    this.$("btn-rescan-hotspot").addEventListener("click", () => {
+      sound.playClick();
+      this.discoveredHotspotRooms.clear();
+      this._renderHotspotRooms();
+      this.net.startHotspotScan();
+      this.showToast("Scanning your Hotspot / Wi-Fi for rooms...", "info");
+    });
+    this.$("btn-manual-ip-join").addEventListener("click", () => {
+      const ip = this.$("input-manual-ip").value.trim();
+      if (!ip) { this.showToast("Enter the host's IP address (e.g. 192.168.43.1)", "error"); return; }
+      this.handleJoinViaHotspot(ip, 45455);
+    });
+
+    // Join Bluetooth Screen
+    this.$("btn-back-bt").addEventListener("click", () => {
+      sound.playClick();
+      this.net.stopBluetoothScan();
+      this.showScreen("landing");
+    });
+    this.$("btn-scan-bt").addEventListener("click", () => {
+      sound.playClick();
+      this._loadPairedBtDevices();
+      const ok = this.net.startBluetoothScan();
+      this.showToast(ok ? "Scanning nearby Bluetooth phones..." : "Turn on Bluetooth & grant permissions first!", ok ? "info" : "error");
+    });
+    this.$("btn-bt-perms").addEventListener("click", () => {
+      sound.playClick();
+      this.net.requestPermissions();
+    });
+
+    // Lobby
+    this.$("btn-bt-discoverable").addEventListener("click", () => {
+      sound.playClick();
+      this.net.makeBluetoothDiscoverable();
+      this.showToast("Making your phone discoverable for 5 minutes!", "info");
+    });
+    this.$("btn-lobby-hotspot-settings").addEventListener("click", () => {
+      sound.playClick();
+      this.net.openHotspotSettings();
+    });
+    this.$("btn-start-game").addEventListener("click", () => this.handleStartGame());
+    this.$("btn-leave-lobby").addEventListener("click", () => this.handleLeaveRoom());
+    this.$("btn-add-local-player").addEventListener("click", () => this.handleAddLocalPlayer());
+    this.$("input-local-player").addEventListener("keydown", (e) => { if (e.key === "Enter") this.handleAddLocalPlayer(); });
+
+    this.$("setting-handsize").addEventListener("change", (e) => {
+      if (this.role === "host" || this.role === "local") this.engine.updateSettings({ handSize: Number(e.target.value) });
+    });
+    this.$("setting-target").addEventListener("change", (e) => {
+      if (this.role === "host" || this.role === "local") this.engine.updateSettings({ targetScore: Number(e.target.value) });
+    });
+    this.$("setting-timer").addEventListener("change", (e) => {
+      if (this.role === "host" || this.role === "local") this.engine.updateSettings({ roundTimerSec: Number(e.target.value) });
+    });
+
+    this.$("btn-toggle-custom").addEventListener("click", () => { sound.playClick(); this.$("custom-builder-box").classList.toggle("hidden"); });
+    this.$("btn-add-custom-response").addEventListener("click", () => this.handleAddCustomResponse());
+    this.$("btn-add-custom-prompt").addEventListener("click", () => this.handleAddCustomPrompt());
+
+    // Active Game
+    this.$("btn-lock-card").addEventListener("click", () => this.handleLockInCard());
+    this.$("btn-reroll-hand").addEventListener("click", () => this.handleRerollHand());
+    this.$("btn-host-force").addEventListener("click", () => this.handleHostForceAdvance());
+    this.$("btn-next-round").addEventListener("click", () => this.handleNextRound());
+    this.$("btn-local-reveal").addEventListener("click", () => this.handleLocalReveal());
+    this.$("btn-leave-game").addEventListener("click", () => { if (confirm("Leave the match?")) this.handleLeaveRoom(); });
+    this.$("btn-toggle-log").addEventListener("click", () => { sound.playClick(); this.$("side-drawer").classList.toggle("open"); });
+    this.$("btn-close-drawer").addEventListener("click", () => { this.$("side-drawer").classList.remove("open"); });
+    this.$("btn-send-chat").addEventListener("click", () => this.handleSendChat());
+    this.$("input-chat").addEventListener("keydown", (e) => { if (e.key === "Enter") this.handleSendChat(); });
+
+    const emoteBar = this.$("emote-bar");
+    emoteBar.innerHTML = "";
+    EMOTES.forEach((em) => {
+      const btn = document.createElement("button");
+      btn.type = "button"; btn.className = "emote-btn"; btn.textContent = em;
+      btn.addEventListener("click", () => this.handleSendEmote(em));
+      emoteBar.appendChild(btn);
+    });
+
+    // Game Over
+    this.$("btn-play-again").addEventListener("click", () => {
+      sound.playClick();
+      if (this.role === "host" || this.role === "local") this.engine.resetToLobby(true);
+    });
+    this.$("btn-gameover-home").addEventListener("click", () => this.handleLeaveRoom());
+  }
+
+  handleHardwareBack() {
+    if (!this.$("modal-rules").classList.contains("hidden")) {
+      this.$("modal-rules").classList.add("hidden");
+      return true;
+    }
+    if (this.$("side-drawer").classList.contains("open")) {
+      this.$("side-drawer").classList.remove("open");
+      return true;
+    }
+    if (!this.screens.joinHotspot.classList.contains("hidden")) {
+      this.net.stopHotspotScan();
+      this.showScreen("landing");
+      return true;
+    }
+    if (!this.screens.joinBluetooth.classList.contains("hidden")) {
+      this.net.stopBluetoothScan();
+      this.showScreen("landing");
+      return true;
+    }
+    if (!this.screens.lobby.classList.contains("hidden")) {
+      this.handleLeaveRoom();
+      return true;
+    }
+    if (!this.screens.game.classList.contains("hidden")) {
+      if (confirm("Exit the current match?")) this.handleLeaveRoom();
+      return true;
+    }
+    return false;
+  }
+
+  _updateMuteBtn() { this.$("btn-mute").textContent = sound.muted ? "🔇" : "🔊"; }
+
+  _getValidatedName() {
+    const raw = this.$("input-name").value.trim();
+    const name = raw.slice(0, 18) || `Player${Math.floor(10 + Math.random() * 89)}`;
+    this.myName = name;
+    localStorage.setItem("sh_name", name);
+    this.$("input-name").value = name;
+    return name;
+  }
+
+  showScreen(key) {
+    Object.entries(this.screens).forEach(([k, el]) => el.classList.toggle("hidden", k !== key));
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }
+
+  showToast(message, type = "info") {
+    const container = this.$("toast-container");
+    const toast = document.createElement("div");
+    toast.className = `toast toast-${type}`;
+    toast.textContent = message;
+    container.appendChild(toast);
+    setTimeout(() => { toast.classList.add("fade-out"); setTimeout(() => toast.remove(), 300); }, 3200);
+  }
+
+  _setJoinStatus(text) {
+    const el1 = this.$("hotspot-join-status");
+    const el2 = this.$("bt-join-status");
+    if (el1) { el1.textContent = text; el1.classList.toggle("hidden", !text); }
+    if (el2) { el2.textContent = text; el2.classList.toggle("hidden", !text); }
+  }
+
+  // ==================== OFFLINE HOST / JOIN FLOWS ====================
+
+  handleHostOfflineRoom() {
+    sound.playLockIn();
+    const name = this._getValidatedName();
+    try {
+      const info = this.net.startHost(`${name}'s Room`, name);
+      this.hostInfo = info;
+      this.role = "host";
+      this.engine.initRoom({
+        mode: "offline",
+        roomCode: info.ip,
+        hostPlayer: { id: this.myId, name, avatar: this.myAvatar }
+      });
+      fx.burstSparks();
+      this.showToast("Offline Room Live! Friends can join via Hotspot OR Bluetooth.", "success");
+    } catch (err) {
+      this.showToast(err.message || "Could not start host.", "error");
+    }
+  }
+
+  openHotspotJoinScreen() {
+    sound.playClick();
+    this._getValidatedName();
+    this.discoveredHotspotRooms.clear();
+    this._renderHotspotRooms();
+    this._setJoinStatus("");
+    this.showScreen("joinHotspot");
+    this.net.startHotspotScan();
+  }
+
+  openBluetoothJoinScreen() {
+    sound.playClick();
+    this._getValidatedName();
+    this.discoveredBtDevices.clear();
+    this._loadPairedBtDevices();
+    this._setJoinStatus("");
+    this.showScreen("joinBluetooth");
+    this.net.startBluetoothScan();
+  }
+
+  _loadPairedBtDevices() {
+    const paired = this.net.getPairedBluetoothDevices();
+    paired.forEach((d) => this.discoveredBtDevices.set(d.address, d));
+    this._renderBtDevices();
+  }
+
+  _onHotspotRoomFound(room) {
+    this.discoveredHotspotRooms.set(room.ip, { ...room, lastSeen: Date.now() });
+    this._renderHotspotRooms();
+  }
+
+  _renderHotspotRooms() {
+    const list = this.$("hotspot-rooms-list");
+    list.innerHTML = "";
+    const rooms = Array.from(this.discoveredHotspotRooms.values());
+    if (rooms.length === 0) {
+      list.innerHTML = `<div class="radar-empty"><div class="radar-pulse"></div><p>Listening for rooms on your Hotspot / Wi-Fi...</p><small>Connect to the host's Mobile Hotspot first, then their room pops up right here automatically.</small></div>`;
+      return;
+    }
+    rooms.forEach((r) => {
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = "discovered-card";
+      card.innerHTML = `
+        <div class="dc-left">
+          <span class="dc-icon">📶</span>
+          <div>
+            <div class="dc-title">${this._esc(r.roomName || r.hostName)}</div>
+            <div class="dc-sub">Host: ${this._esc(r.hostName)} • ${this._esc(r.ip)} • ${r.players || 1} player(s)</div>
+          </div>
+        </div>
+        <span class="badge badge-yellow">JOIN →</span>
+      `;
+      card.addEventListener("click", () => this.handleJoinViaHotspot(r.ip, r.port || 45455));
+      list.appendChild(card);
+    });
+  }
+
+  handleJoinViaHotspot(ip, port = 45455) {
+    sound.playClick();
+    this._getValidatedName();
+    this._setJoinStatus(`Connecting to ${ip}...`);
+    try {
+      this.net.joinViaHotspot(ip, port);
+    } catch (err) {
+      this._setJoinStatus("");
+      this.showToast(err.message, "error");
+    }
+  }
+
+  _onBtDeviceFound(dev) {
+    this.discoveredBtDevices.set(dev.address, dev);
+    this._renderBtDevices();
+  }
+
+  _renderBtDevices() {
+    const list = this.$("bt-devices-list");
+    list.innerHTML = "";
+    const devs = Array.from(this.discoveredBtDevices.values()).sort((a, b) => (b.paired ? 1 : 0) - (a.paired ? 1 : 0));
+    if (devs.length === 0) {
+      list.innerHTML = `<div class="radar-empty"><div class="radar-pulse"></div><p>No Bluetooth phones found yet.</p><small>Tap "Scan Nearby Phones" or make sure Bluetooth is enabled and the host tapped "Make Discoverable".</small></div>`;
+      return;
+    }
+    devs.forEach((d) => {
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = "discovered-card";
+      card.innerHTML = `
+        <div class="dc-left">
+          <span class="dc-icon">🔵</span>
+          <div>
+            <div class="dc-title">${this._esc(d.name || "Android Phone")}</div>
+            <div class="dc-sub">${this._esc(d.address)} ${d.paired ? "• Paired" : "• Nearby"}</div>
+          </div>
+        </div>
+        <span class="badge badge-yellow">CONNECT →</span>
+      `;
+      card.addEventListener("click", () => this.handleJoinViaBluetooth(d.address, d.name));
+      list.appendChild(card);
+    });
+  }
+
+  handleJoinViaBluetooth(address, name) {
+    sound.playClick();
+    this._getValidatedName();
+    this._setJoinStatus(`Connecting via Bluetooth to ${name || address}...`);
+    try {
+      this.net.joinViaBluetooth(address);
+    } catch (err) {
+      this._setJoinStatus("");
+      this.showToast(err.message, "error");
+    }
+  }
+
+  handleStartLocalLobby() {
+    sound.playClick();
+    const name = this._getValidatedName();
+    this.net.destroy();
+    this.role = "local";
+    this.engine.initRoom({
+      mode: "local",
+      roomCode: "PASS & PLAY",
+      hostPlayer: { id: this.myId, name, avatar: this.myAvatar }
+    });
+    this.showToast("Pass-and-Play ready! Add at least 1 more player.", "info");
+  }
+
+  handleAddLocalPlayer() {
+    if (this.role !== "local") return;
+    const input = this.$("input-local-player");
+    const name = input.value.trim();
+    if (!name) return;
+    sound.playClick();
+    const res = this.engine.addPlayer({
+      id: "local_" + Date.now() + "_" + Math.random().toString(36).slice(2, 5),
+      name, avatar: AVATARS[Math.floor(Math.random() * AVATARS.length)], isHost: false
+    });
+    if (!res.ok) this.showToast(res.error, "error");
+    input.value = "";
+  }
+
+  handleLeaveRoom() {
+    sound.playClick();
+    this.net.destroy();
+    this.engine._stopTimer();
+    this.role = null; this.viewState = null; this.selectedCardId = null; this.localRevealedPlayerId = null;
+    this.$("net-pill").classList.add("hidden");
+    this.showScreen("landing");
+    this._refreshDeviceChips();
+  }
+
+  // ==================== NETWORK EVENTS ====================
+
+  _onNetStatus(status, detail) {
+    const pill = this.$("net-pill");
+    pill.classList.remove("hidden", "status-connected", "status-connecting", "status-disconnected");
+    if (status === "connected" || status === "host_lan_ready" || status === "host_bt_ready") {
+      pill.classList.add("status-connected");
+      pill.textContent = `● ${detail}`;
+    } else if (status === "connecting") {
+      pill.classList.add("status-connecting");
+      pill.textContent = `○ Connecting...`;
+    } else {
+      pill.classList.add("status-disconnected");
+      pill.textContent = `✕ Offline`;
+    }
+  }
+
+  _onPeerConnected(peerId, transport, label) {
+    if (this.role === "guest") {
+      this._setJoinStatus("");
+      this.net.sendToHost({
+        type: "JOIN",
+        playerId: this.myId,
+        name: this.myName,
+        avatar: this.myAvatar,
+        transport
+      });
+      this.showToast(`Connected via ${transport === "bluetooth" ? "Bluetooth" : "Hotspot"}!`, "success");
+    } else if (this.role === "host") {
+      this.showToast(`Friend connected via ${transport === "bluetooth" ? "Bluetooth 🔵" : "Hotspot 📶"}!`, "info");
+    }
+  }
+
+  _onPeerDisconnected(peerId, playerId) {
+    if (this.role === "host" && playerId) {
+      this.engine.markDisconnected(playerId);
+    } else if (this.role === "guest") {
+      this.showToast("Disconnected from host.", "error");
+      this.handleLeaveRoom();
+    }
+  }
+
+  _onNetMessage(data, peerId) {
+    if (this.role === "host") {
+      switch (data.type) {
+        case "JOIN": {
+          const res = this.engine.addPlayer({ id: data.playerId, name: data.name, avatar: data.avatar, isHost: false });
+          if (!res.ok) this.net.sendToPeer(peerId, { type: "JOIN_ERROR", error: res.error });
+          else this.net.sendToPeer(peerId, { type: "STATE", state: this.engine.getStateForPlayer(data.playerId) });
+          break;
+        }
+        case "SUBMIT_CARD": this.engine.submitCard(data.playerId, data.cardId); break;
+        case "REROLL_HAND": this.engine.rerollHand(data.playerId); break;
+        case "VOTE": this.engine.submitVote(data.playerId, data.subId); break;
+        case "NEXT_ROUND": this.engine.advanceAfterResults(); break;
+        case "ADD_CUSTOM_RESPONSE": this.engine.addCustomResponse(data.card); break;
+        case "ADD_CUSTOM_PROMPT": this.engine.addCustomPrompt(data.prompt); break;
+        case "EMOTE": this._spawnFloatingEmote(data.emoji, data.senderName); this.net.broadcast(data, peerId); break;
+        case "CHAT": this.engine._pushLog(`💬 ${data.senderName}: ${String(data.text || "").slice(0, 140)}`); this.engine._notify(); break;
+      }
+      return;
+    }
+
+    if (this.role === "guest") {
+      switch (data.type) {
+        case "STATE": this._applyState(data.state); break;
+        case "JOIN_ERROR": this.showToast(data.error || "Could not join room.", "error"); this.handleLeaveRoom(); break;
+        case "KICKED": this.showToast(data.reason || "Removed by host.", "error"); this.handleLeaveRoom(); break;
+        case "EMOTE": this._spawnFloatingEmote(data.emoji, data.senderName); break;
+      }
+    }
+  }
+
+  _onHostStateUpdate() {
+    if (this.role === "host") {
+      this.net.updateHostMeta(`${this.myName}'s Room`, this.myName, this.engine.state.players.length);
+      this.engine.state.players.forEach((p) => {
+        if (p.id !== this.myId && p.connected) {
+          this.net.sendToPlayer(p.id, { type: "STATE", state: this.engine.getStateForPlayer(p.id) });
+        }
+      });
+      this._applyState(this.engine.getStateForPlayer(this.myId));
+      return;
+    }
+    if (this.role === "local") {
+      const activeLocalId = this._getCurrentLocalActorId();
+      this._applyState(this.engine.getStateForPlayer(activeLocalId));
+    }
+  }
+
+  _getCurrentLocalActorId() {
+    const s = this.engine.state;
+    if (s.phase === "picking") {
+      const submitted = new Set(s.submissions.map((x) => x.playerId));
+      const next = s.players.find((p) => !submitted.has(p.id));
+      return next ? next.id : this.myId;
+    }
+    if (s.phase === "voting") {
+      const next = s.players.find((p) => !s.votes[p.id]);
+      return next ? next.id : this.myId;
+    }
+    return this.myId;
+  }
+
+  // ==================== GAMEPLAY ACTIONS ====================
+
+  handleStartGame() {
+    sound.playClick();
+    if (this.role !== "host" && this.role !== "local") return;
+    this.localRevealedPlayerId = null;
+    const res = this.engine.startGame();
+    if (!res.ok) this.showToast(res.error, "error");
+    else { sound.playRevealPhase(); fx.burstSparks(); }
+  }
+
+  handleAddCustomResponse() {
+    const text = this.$("cr-text").value.trim();
+    const emoji = this.$("cr-emoji").value.trim() || "🃏";
+    if (!text) { this.showToast("Type a disaster card phrase first!", "error"); return; }
+    sound.playClick();
+    const card = { text, emoji };
+    if (this.role === "host" || this.role === "local") this.engine.addCustomResponse(card);
+    else if (this.role === "guest") this.net.sendToHost({ type: "ADD_CUSTOM_RESPONSE", playerId: this.myId, card });
+    this.$("cr-text").value = "";
+    this.showToast("Custom disaster card added!", "success");
+  }
+
+  handleAddCustomPrompt() {
+    const text = this.$("cp-text").value.trim();
+    if (!text) { this.showToast("Type a prompt setup first!", "error"); return; }
+    sound.playClick();
+    const prompt = { text };
+    if (this.role === "host" || this.role === "local") this.engine.addCustomPrompt(prompt);
+    else if (this.role === "guest") this.net.sendToHost({ type: "ADD_CUSTOM_PROMPT", playerId: this.myId, prompt });
+    this.$("cp-text").value = "";
+    this.showToast("Custom prompt added!", "success");
+  }
+
+  handleLocalReveal() {
+    sound.playClick();
+    if (this.viewState) { this.localRevealedPlayerId = this.viewState.viewerId; this._renderGame(this.viewState); }
+  }
+
+  handleSelectHandCard(cardId) {
+    sound.playClick();
+    this.selectedCardId = this.selectedCardId === cardId ? null : cardId;
+    this._renderGame(this.viewState);
+  }
+
+  handleLockInCard() {
+    if (!this.selectedCardId || !this.viewState) return;
+    sound.playLockIn();
+    fx.burstSparks(window.innerWidth / 2, window.innerHeight * 0.5, 22);
+    const cardId = this.selectedCardId;
+    this.selectedCardId = null;
+    if (this.role === "local") { this.localRevealedPlayerId = null; this.engine.submitCard(this.viewState.viewerId, cardId); }
+    else if (this.role === "host") this.engine.submitCard(this.myId, cardId);
+    else if (this.role === "guest") this.net.sendToHost({ type: "SUBMIT_CARD", playerId: this.myId, cardId });
+  }
+
+  handleRerollHand() {
+    if (!this.viewState || this.viewState.myRerollsLeft <= 0) return;
+    sound.playRevealPhase();
+    this.selectedCardId = null;
+    if (this.role === "local") this.engine.rerollHand(this.viewState.viewerId);
+    else if (this.role === "host") this.engine.rerollHand(this.myId);
+    else if (this.role === "guest") this.net.sendToHost({ type: "REROLL_HAND", playerId: this.myId });
+  }
+
+  handleVoteSubmission(subId) {
+    if (!this.viewState || this.viewState.phase !== "voting") return;
+    sound.playVote();
+    fx.burstSparks(window.innerWidth / 2, window.innerHeight * 0.45, 18);
+    if (this.role === "local") { this.localRevealedPlayerId = null; this.engine.submitVote(this.viewState.viewerId, subId); }
+    else if (this.role === "host") this.engine.submitVote(this.myId, subId);
+    else if (this.role === "guest") this.net.sendToHost({ type: "VOTE", playerId: this.myId, subId });
+  }
+
+  handleHostForceAdvance() {
+    if (this.role !== "host" && this.role !== "local") return;
+    sound.playClick();
+    if (this.engine.state.phase === "picking") this.engine.forceFinishPicking();
+    else if (this.engine.state.phase === "voting") this.engine.forceFinishVoting();
+  }
+
+  handleNextRound() {
+    sound.playRevealPhase();
+    this.selectedCardId = null; this.localRevealedPlayerId = null;
+    if (this.role === "host" || this.role === "local") this.engine.advanceAfterResults();
+    else if (this.role === "guest") this.net.sendToHost({ type: "NEXT_ROUND", playerId: this.myId });
+  }
+
+  handleSendEmote(emoji) {
+    sound.playEmote();
+    const senderName = this.myName || "Someone";
+    this._spawnFloatingEmote(emoji, senderName);
+    const payload = { type: "EMOTE", emoji, senderName, playerId: this.myId };
+    if (this.role === "host") this.net.broadcast(payload);
+    else if (this.role === "guest") this.net.sendToHost(payload);
+  }
+
+  handleSendChat() {
+    const input = this.$("input-chat");
+    const text = input.value.trim();
+    if (!text) return;
+    input.value = "";
+    sound.playClick();
+    if (this.role === "host" || this.role === "local") {
+      this.engine._pushLog(`💬 ${this.myName}: ${text.slice(0, 140)}`);
+      this.engine._notify();
+    } else if (this.role === "guest") {
+      this.net.sendToHost({ type: "CHAT", senderName: this.myName, text });
+    }
+  }
+
+  _spawnFloatingEmote(emoji, senderName) {
+    const layer = this.$("emote-layer");
+    const el = document.createElement("div");
+    el.className = "floating-emote";
+    el.style.left = `${14 + Math.random() * 72}%`;
+    el.innerHTML = `<span class="fe-icon">${emoji}</span><span class="fe-name">${this._esc(senderName)}</span>`;
+    layer.appendChild(el);
+    setTimeout(() => el.remove(), 2200);
+  }
+
+  // ==================== RENDERING ====================
+
+  _applyState(state) {
+    this.viewState = state;
+    const phaseKey = `${state.roundNumber}-${state.phase}`;
+    if (phaseKey !== this.prevPhaseKey) {
+      this.prevPhaseKey = phaseKey;
+      this.selectedCardId = null;
+      if (state.phase === "voting") {
+        sound.playRevealPhase();
+        fx.shakeScreen();
+      } else if (state.phase === "results") {
+        sound.playRoundWin();
+        fx.confettiStorm(65);
+      } else if (state.phase === "gameover") {
+        sound.playVictory();
+        fx.confettiStorm(140);
+      }
+    }
+
+    if (state.phase === "lobby") { this.showScreen("lobby"); this._renderLobby(state); }
+    else if (state.phase === "picking" || state.phase === "voting" || state.phase === "results") { this.showScreen("game"); this._renderGame(state); }
+    else if (state.phase === "gameover") { this.showScreen("gameover"); this._renderGameOver(state); }
+  }
+
+  _renderLobby(state) {
+    const isHostOrLocal = this.role === "host" || this.role === "local";
+    const isOfflineHost = this.role === "host";
+    this.$("lobby-host-beacon").classList.toggle("hidden", !isOfflineHost);
+    this.$("local-add-player-box").classList.toggle("hidden", state.mode !== "local");
+
+    if (isOfflineHost && this.hostInfo) {
+      this.$("host-ip-display").textContent = this.hostInfo.ip;
+      this.$("host-bt-display").textContent = this.hostInfo.btActive
+        ? `Ready (${this.hostInfo.btName} • up to 7 BT slots)`
+        : "Bluetooth OFF (Hotspot still active)";
+    }
+
+    const list = this.$("lobby-players");
+    list.innerHTML = "";
+    state.players.forEach((p) => {
+      const row = document.createElement("div");
+      row.className = "lobby-player-item";
+      row.innerHTML = `<div class="lp-left"><span class="lp-avatar">${p.avatar}</span><span class="lp-name">${this._esc(p.name)}</span>${p.isHost ? '<span class="badge badge-yellow">HOST</span>' : ""}${p.id === this.myId && state.mode !== "local" ? '<span class="badge badge-dim">YOU</span>' : ""}</div>`;
+      if (isHostOrLocal && !p.isHost) {
+        const kick = document.createElement("button");
+        kick.className = "btn-icon-danger"; kick.textContent = "✕";
+        kick.addEventListener("click", () => { if (this.role === "host") this.net.kickPlayer(p.id); this.engine.removePlayer(p.id); });
+        row.appendChild(kick);
+      }
+      list.appendChild(row);
+    });
+    this.$("lobby-player-count").textContent = `${state.players.length}/12`;
+
+    this.$("setting-handsize").value = String(state.settings.handSize);
+    this.$("setting-target").value = String(state.settings.targetScore);
+    this.$("setting-timer").value = String(state.settings.roundTimerSec);
+    this.$("setting-handsize").disabled = !isHostOrLocal;
+    this.$("setting-target").disabled = !isHostOrLocal;
+    this.$("setting-timer").disabled = !isHostOrLocal;
+
+    const packsBox = this.$("lobby-packs");
+    packsBox.innerHTML = "";
+    let totalP = state.customPromptsCount || 0;
+    let totalR = state.customResponsesCount || 0;
+    Object.values(PACK_META).forEach((pack) => {
+      const enabled = state.settings.enabledPacks.includes(pack.id);
+      const pCount = MASTER_PROMPTS.filter((p) => p.pack === pack.id).length;
+      const rCount = MASTER_RESPONSES.filter((r) => r.pack === pack.id).length;
+      if (enabled) { totalP += pCount; totalR += rCount; }
+
+      const label = document.createElement("label");
+      label.className = `pack-chip ${enabled ? "active" : ""} ${!isHostOrLocal ? "readonly" : ""}`;
+      label.innerHTML = `<input type="checkbox" ${enabled ? "checked" : ""} ${!isHostOrLocal ? "disabled" : ""} /><span class="pack-emoji">${pack.emoji}</span><div class="pack-info"><div class="pack-name">${pack.name} <span class="pack-count">(${pCount}/${rCount})</span></div><div class="pack-desc">${pack.desc}</div></div>`;
+      if (isHostOrLocal) {
+        label.querySelector("input").addEventListener("change", (e) => {
+          sound.playClick();
+          const cur = new Set(state.settings.enabledPacks);
+          if (e.target.checked) cur.add(pack.id);
+          else if (cur.size > 1) cur.delete(pack.id);
+          else { e.target.checked = true; this.showToast("Keep at least one pack enabled!", "error"); return; }
+          this.engine.updateSettings({ enabledPacks: Array.from(cur) });
+        });
+      }
+      packsBox.appendChild(label);
+    });
+    this.$("lobby-deck-count").textContent = `${totalP} prompts • ${totalR} cards`;
+
+    const ccList = this.$("custom-items-list");
+    ccList.innerHTML = "";
+    (state.customPrompts || []).forEach((p) => {
+      const pill = document.createElement("div");
+      pill.className = "custom-card-pill";
+      pill.innerHTML = `<span>📝 ${this._esc(p.text)}</span>`;
+      if (isHostOrLocal) {
+        const rm = document.createElement("button"); rm.textContent = "✕"; rm.className = "btn-icon-danger";
+        rm.addEventListener("click", () => this.engine.removeCustomPrompt(p.id));
+        pill.appendChild(rm);
+      }
+      ccList.appendChild(pill);
+    });
+    (state.customResponses || []).forEach((c) => {
+      const pill = document.createElement("div");
+      pill.className = "custom-card-pill";
+      pill.innerHTML = `<span>${c.emoji} ${this._esc(c.text)}</span>`;
+      if (isHostOrLocal) {
+        const rm = document.createElement("button"); rm.textContent = "✕"; rm.className = "btn-icon-danger";
+        rm.addEventListener("click", () => this.engine.removeCustomResponse(c.id));
+        pill.appendChild(rm);
+      }
+      ccList.appendChild(pill);
+    });
+
+    const startBtn = this.$("btn-start-game");
+    const waitMsg = this.$("guest-wait-msg");
+    if (isHostOrLocal) {
+      startBtn.classList.remove("hidden"); waitMsg.classList.add("hidden");
+      startBtn.textContent = `START GAME (${state.players.length} PLAYERS • ${state.settings.handSize} CARDS) 🔥`;
+    } else {
+      startBtn.classList.add("hidden"); waitMsg.classList.remove("hidden");
+    }
+  }
+
+  _renderGame(state) {
+    const viewer = state.players.find((p) => p.id === state.viewerId);
+
+    this.$("game-round").textContent = `R${state.roundNumber}`;
+    this.$("game-hand-badge").textContent = `${state.settings.handSize} CARDS`;
+    this.$("game-target-info").textContent = state.settings.targetScore ? `TO ${state.settings.targetScore} PTS` : "ENDLESS";
+    this._updateTimerDisplay(state.phaseEndsAt, state.phase === "picking" || state.phase === "voting");
+
+    const strip = this.$("players-strip");
+    strip.innerHTML = "";
+    state.players.forEach((p) => {
+      let statusIcon = "";
+      if (state.phase === "picking") statusIcon = p.hasSubmitted ? "✅" : "⏳";
+      else if (state.phase === "voting") statusIcon = p.hasVoted ? "🗳️" : "🤔";
+      else if (state.phase === "results") statusIcon = state.roundWinners.includes(p.id) ? "🏆" : "";
+
+      const chip = document.createElement("div");
+      chip.className = `player-chip ${p.id === state.viewerId ? "is-me" : ""} ${state.roundWinners.includes(p.id) && state.phase === "results" ? "is-winner" : ""} ${!p.connected ? "is-offline" : ""}`;
+      chip.innerHTML = `<span class="pc-avatar">${p.avatar}</span><div class="pc-meta"><div class="pc-name">${this._esc(p.name)}</div><div class="pc-score"><b>${p.score} pts</b> ${statusIcon}</div></div>`;
+      strip.appendChild(chip);
+    });
+
+    const previewCard =
+      state.phase === "picking" && this.selectedCardId
+        ? state.myHand.find((c) => c.id === this.selectedCardId)
+        : state.phase === "picking" && state.mySubmittedCard
+        ? state.mySubmittedCard
+        : null;
+
+    this._renderPromptCard(state.currentPrompt, previewCard);
+
+    const needsLocalCurtain =
+      this.role === "local" &&
+      (state.phase === "picking" || state.phase === "voting") &&
+      this.localRevealedPlayerId !== state.viewerId;
+
+    this.$("local-curtain").classList.toggle("hidden", !needsLocalCurtain);
+    if (needsLocalCurtain && viewer) {
+      this.$("local-curtain-title").textContent = `Pass phone to ${viewer.avatar} ${viewer.name}`;
+      this.$("local-curtain-sub").textContent = state.phase === "picking"
+        ? "Tap below to secretly view your hand."
+        : "Tap below to secretly vote for the worst card.";
+    }
+
+    const showPicking = state.phase === "picking" && !needsLocalCurtain;
+    const showTable = (state.phase === "voting" || state.phase === "results") && !needsLocalCurtain;
+    this.$("section-picking").classList.toggle("hidden", !showPicking);
+    this.$("section-table").classList.toggle("hidden", !showTable);
+
+    const forceBtn = this.$("btn-host-force");
+    const showForce = this.role === "host" && ((state.phase === "picking" && state.submissions.length > 0) || state.phase === "voting");
+    forceBtn.classList.toggle("hidden", !showForce);
+    if (showForce) forceBtn.textContent = state.phase === "picking" ? "⚡ Reveal" : "⚡ Tally";
+
+    const banner = this.$("phase-banner");
+    banner.className = "turn-banner";
+    if (state.phase === "picking") {
+      if (viewer?.hasSubmitted) {
+        banner.classList.add("banner-watch");
+        banner.innerHTML = "✅ <b>Locked in!</b> Waiting for the squad...";
+      } else {
+        banner.classList.add("banner-your-turn");
+        banner.innerHTML = `⚡ <b>PICK YOUR WORST CARD!</b> Tap a card to preview, then lock it in.`;
+      }
+    } else if (state.phase === "voting") {
+      if (state.myVoteSubId) {
+        banner.classList.add("banner-watch");
+        banner.innerHTML = "🗳️ <b>Vote locked!</b> Waiting for remaining votes...";
+      } else {
+        banner.classList.add("banner-steal");
+        banner.innerHTML = `🗳️ <b>VOTE FOR THE ABSOLUTE WORST!</b>`;
+      }
+    } else if (state.phase === "results") {
+      banner.classList.add("banner-success");
+      const winnerNames = state.roundWinners.map((id) => {
+        const p = state.players.find((x) => x.id === id);
+        return p ? `${p.avatar} ${this._esc(p.name)}` : "";
+      }).filter(Boolean).join(" & ");
+      banner.innerHTML = winnerNames ? `🏆 <b>${winnerNames} WINS ROUND ${state.roundNumber}!</b> (+1 PT)` : "🤷 <b>No votes cast!</b>";
+    }
+
+    if (showPicking) this._renderPickingHand(state, viewer);
+    if (showTable) this._renderTableSubmissions(state);
+
+    const logEl = this.$("game-log-list");
+    logEl.innerHTML = "";
+    state.log.forEach((entry) => {
+      const div = document.createElement("div");
+      div.className = "log-item";
+      div.innerHTML = `<span class="log-time">${entry.time}</span> ${this._esc(entry.text)}`;
+      logEl.appendChild(div);
+    });
+  }
+
+  _renderPromptCard(prompt, previewCard) {
+    const el = this.$("prompt-card");
+    if (!prompt) { el.innerHTML = ""; return; }
+    const packInfo = PACK_META[prompt.pack] || { name: "Custom", emoji: "📝" };
+    const safeText = this._esc(prompt.text);
+    const fillHtml = previewCard
+      ? `<span class="prompt-fill filled">${previewCard.emoji || ""} ${this._esc(previewCard.text)}</span>`
+      : `<span class="prompt-fill empty">_____________</span>`;
+    el.innerHTML = `<div class="pc-top"><span class="mc-pack">${packInfo.emoji} ${packInfo.name.toUpperCase()}</span><span class="badge badge-yellow">FILL THE BLANK</span></div><h2 class="prompt-text">${safeText.replace("_____", fillHtml)}</h2>`;
+  }
+
+  _renderPickingHand(state, viewer) {
+    const lockedBox = this.$("locked-in-box");
+    const handArea = this.$("hand-area");
+    const hasSubmitted = Boolean(viewer?.hasSubmitted);
+    lockedBox.classList.toggle("hidden", !hasSubmitted);
+    handArea.classList.toggle("hidden", hasSubmitted);
+
+    if (hasSubmitted) {
+      const card = state.mySubmittedCard;
+      this.$("locked-card-preview").innerHTML = card
+        ? `<div class="locked-emoji">${card.emoji || "💩"}</div><div class="locked-text">${this._esc(card.text)}</div>`
+        : "";
+      return;
+    }
+
+    const rerollBtn = this.$("btn-reroll-hand");
+    rerollBtn.disabled = state.myRerollsLeft <= 0;
+    rerollBtn.textContent = state.myRerollsLeft > 0 ? `🔄 Dump (${state.myRerollsLeft})` : "🔄 Used";
+
+    const lockBtn = this.$("btn-lock-card");
+    lockBtn.disabled = !this.selectedCardId;
+    lockBtn.textContent = this.selectedCardId ? "LOCK IN CARD 🔥" : "TAP A CARD";
+
+    const grid = this.$("hand-grid");
+    grid.innerHTML = "";
+    state.myHand.forEach((card) => {
+      const packInfo = PACK_META[card.pack] || { name: "Custom", emoji: "🃏" };
+      const isSelected = card.id === this.selectedCardId;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `hand-card ${isSelected ? "selected" : ""}`;
+      btn.innerHTML = `<div class="hc-top"><span class="hc-emoji">${card.emoji || "💩"}</span><span class="hc-pack">${packInfo.name}</span></div><div class="hc-text">${this._esc(card.text)}</div><div class="hc-foot">${isSelected ? "✅ SELECTED" : "Tap to preview"}</div>`;
+      btn.addEventListener("click", () => this.handleSelectHandCard(card.id));
+      grid.appendChild(btn);
+    });
+  }
+
+  _renderTableSubmissions(state) {
+    const grid = this.$("submissions-grid");
+    grid.innerHTML = "";
+    const canSelfVote = state.submissions.length < 3;
+    const isVoting = state.phase === "voting";
+    const isResults = state.phase === "results";
+
+    this.$("table-heading").textContent = isVoting
+      ? `ANONYMOUS SUBMISSIONS (${state.submissions.length})`
+      : `ROUND ${state.roundNumber} RESULTS`;
+
+    state.submissions.forEach((sub, idx) => {
+      const isMyVote = state.myVoteSubId === sub.subId;
+      const blockedSelf = isVoting && sub.isMine && !canSelfVote;
+
+      const cardEl = document.createElement("div");
+      cardEl.className = `sub-card ${isMyVote ? "voted-by-me" : ""} ${isResults && sub.isWinner ? "sub-winner" : ""} ${sub.isMine && isVoting ? "sub-mine" : ""}`;
+
+      const topBadge = isResults
+        ? `<span class="sub-author">${sub.authorAvatar} <b>${this._esc(sub.authorName)}</b></span><span class="badge ${sub.isWinner ? "badge-yellow" : "badge-dim"}">${sub.voteCount} vote${sub.voteCount === 1 ? "" : "s"}</span>`
+        : `<span class="badge badge-dim">CARD #${idx + 1}</span>${sub.isMine ? '<span class="badge badge-yellow">YOURS</span>' : '<span class="badge badge-dim">ANONYMOUS</span>'}`;
+
+      let footerHtml = "";
+      if (isResults) {
+        const voterChips = sub.votes.length
+          ? sub.votes.map((v) => `<span class="voter-chip">${v.avatar} ${this._esc(v.name)}</span>`).join("")
+          : `<span class="no-votes">No votes</span>`;
+        footerHtml = `${sub.isWinner ? '<div class="winner-ribbon">🏆 WORST MISERY (+1 PT)</div>' : ""}<div class="voters-row">${voterChips}</div>`;
+      }
+
+      cardEl.innerHTML = `<div class="sub-top">${topBadge}</div><div class="sub-emoji">${sub.card.emoji || "💩"}</div><div class="sub-text">${this._esc(sub.card.text)}</div>${footerHtml}`;
+
+      if (isVoting) {
+        const voteBtn = document.createElement("button");
+        voteBtn.type = "button";
+        voteBtn.className = isMyVote ? "btn-primary btn-full btn-sm" : "btn-secondary btn-full btn-sm";
+        if (blockedSelf) { voteBtn.disabled = true; voteBtn.textContent = "🚫 Your Own Card"; }
+        else if (state.myVoteSubId) { voteBtn.disabled = true; voteBtn.textContent = isMyVote ? "✅ YOUR VOTE" : "Locked"; }
+        else { voteBtn.textContent = "VOTE AS WORST 💀"; voteBtn.addEventListener("click", () => this.handleVoteSubmission(sub.subId)); }
+        cardEl.appendChild(voteBtn);
+      }
+
+      grid.appendChild(cardEl);
+    });
+
+    const nextBtn = this.$("btn-next-round");
+    nextBtn.classList.toggle("hidden", !isResults);
+    if (isResults) {
+      nextBtn.textContent = state.winnerIds && state.winnerIds.length > 0 ? "VIEW FINAL PODIUM 🏆" : `NEXT ROUND (${state.roundNumber + 1}) →`;
+    }
+  }
+
+  _updateTimerDisplay(endsAt, active) {
+    const el = this.$("game-timer");
+    if (this.timerRAF) cancelAnimationFrame(this.timerRAF);
+    if (!active || !endsAt) { el.classList.add("hidden"); return; }
+    el.classList.remove("hidden");
+    const tick = () => {
+      const rem = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
+      el.textContent = `⏱ ${rem}s`;
+      el.classList.toggle("urgent", rem <= 10);
+      if (rem > 0 && (this.viewState?.phase === "picking" || this.viewState?.phase === "voting")) this.timerRAF = requestAnimationFrame(tick);
+    };
+    tick();
+  }
+
+  _renderGameOver(state) {
+    const winners = state.players.filter((p) => state.winnerIds.includes(p.id));
+    const lead = winners[0] || state.players[0];
+    this.$("winner-avatar").textContent = lead?.avatar || "🏆";
+    this.$("winner-name").textContent = winners.length > 1
+      ? `${winners.map((w) => w.name).join(" & ")} Tie!`
+      : `${lead?.name || "Someone"} Wins!`;
+    this.$("winner-sub").textContent = `Ultimate Misery Champion after ${state.roundNumber} rounds.`;
+
+    const board = this.$("gameover-leaderboard");
+    board.innerHTML = "";
+    const sorted = [...state.players].sort((a, b) => b.score - a.score || b.totalVotes - a.totalVotes);
+    sorted.forEach((p, idx) => {
+      const row = document.createElement("div");
+      row.className = `lb-row ${idx === 0 ? "lb-first" : ""}`;
+      row.innerHTML = `<div class="lb-rank">#${idx + 1}</div><div class="lb-player">${p.avatar} <b>${this._esc(p.name)}</b></div><div class="lb-stats"><span>🏆 ${p.score} pts</span><span>🗳️ ${p.totalVotes}</span></div>`;
+      board.appendChild(row);
+    });
+
+    const isHostOrLocal = this.role === "host" || this.role === "local";
+    this.$("btn-play-again").classList.toggle("hidden", !isHostOrLocal);
+  }
+
+  _esc(str) {
+    return String(str ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+}
+
+window.addEventListener("DOMContentLoaded", () => { window.app = new AppController(); });
