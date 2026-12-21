@@ -16,7 +16,7 @@ export class GameEngine {
 
   _createInitialState() {
     return {
-      mode: "online",
+      mode: "offline",
       roomCode: "",
       phase: "lobby",
       hostId: null,
@@ -43,7 +43,7 @@ export class GameEngine {
     this.state.mode = mode;
     this.state.roomCode = roomCode;
     this.state.hostId = hostPlayer.id;
-    this.addPlayer({ ...hostPlayer, isHost: true });
+    this.addPlayer({ ...hostPlayer, isHost: true, isBot: false });
   }
 
   resetToLobby(keepPlayers = true) {
@@ -63,7 +63,7 @@ export class GameEngine {
     this._notify();
   }
 
-  addPlayer({ id, name, avatar, isHost = false }) {
+  addPlayer({ id, name, avatar, isHost = false, isBot = false }) {
     const existing = this.state.players.find((p) => p.id === id);
     if (existing) {
       existing.connected = true;
@@ -77,10 +77,11 @@ export class GameEngine {
     if (this.state.players.length >= 12) return { ok: false, error: "Room is full (max 12 players)." };
     const cleanName = (name || "Player").trim().slice(0, 18) || "Player";
     this.state.players.push({
-      id, name: cleanName, avatar: avatar || "💩", isHost, connected: true,
+      id, name: cleanName, avatar: avatar || (isBot ? "🤖" : "💩"),
+      isHost, isBot, connected: true,
       score: 0, totalVotes: 0, rerollsLeft: 1, hand: []
     });
-    this._pushLog(`${avatar || "💩"} ${cleanName} joined the room.`);
+    this._pushLog(`${avatar || (isBot ? "🤖" : "💩")} ${cleanName} joined the room.`);
     this._notify();
     return { ok: true, rejoined: false };
   }
@@ -151,7 +152,7 @@ export class GameEngine {
   }
 
   startGame() {
-    if (this.state.players.length < 2) return { ok: false, error: "Need at least 2 players to out-misery each other!" };
+    if (this.state.players.length < 2) return { ok: false, error: "Need at least 2 players (or add a Bot) to play!" };
     const { prompts, responses } = this.getActivePools();
     const handSize = Number(this.state.settings.handSize) || 3;
     const minCards = this.state.players.length * handSize + 10;
@@ -169,7 +170,7 @@ export class GameEngine {
       p.hand = this._drawResponses(handSize);
     });
 
-    this._pushLog(`🔥 Match started! Hand size: ${handSize} cards. First to ${this.state.settings.targetScore || "∞"} points wins.`);
+    this._pushLog(`🔥 Match started! ${prompts.length} prompts & ${responses.length} cards loaded.`);
     this._startNextRound();
     return { ok: true };
   }
@@ -212,7 +213,22 @@ export class GameEngine {
     this.state.votes = {};
     this.state.roundWinners = [];
     this.state.phase = "picking";
+
+    // Auto-submit for any Bot players
+    this.state.players.forEach((p) => {
+      if (p.isBot && p.hand.length > 0) {
+        const pickIdx = Math.floor(Math.random() * p.hand.length);
+        const [card] = p.hand.splice(pickIdx, 1);
+        this.state.submissions.push({
+          subId: "sub_" + Math.random().toString(36).slice(2, 9),
+          playerId: p.id,
+          card
+        });
+      }
+    });
+
     this._startPhaseTimer();
+    this._checkPhaseAutoAdvance();
     this._notify();
   }
 
@@ -253,8 +269,23 @@ export class GameEngine {
     this.state.submissions = shuffleArray(this.state.submissions);
     this.state.votes = {};
     this.state.phase = "voting";
+
+    // Auto-vote for any Bot players
+    this.state.players.forEach((p) => {
+      if (p.isBot) {
+        const eligible = this.state.submissions.filter(
+          (s) => this.state.submissions.length < 3 || s.playerId !== p.id
+        );
+        if (eligible.length > 0) {
+          const chosen = eligible[Math.floor(Math.random() * eligible.length)];
+          this.state.votes[p.id] = chosen.subId;
+        }
+      }
+    });
+
     this._pushLog("🗳️ All cards in! Time to vote on the absolute worst shit.");
     this._startPhaseTimer();
+    this._checkPhaseAutoAdvance();
   }
 
   submitVote(voterId, subId) {
@@ -379,7 +410,7 @@ export class GameEngine {
     const viewer = s.players.find((p) => p.id === viewerId);
 
     const safePlayers = s.players.map((p) => ({
-      id: p.id, name: p.name, avatar: p.avatar, isHost: p.isHost, connected: p.connected,
+      id: p.id, name: p.name, avatar: p.avatar, isHost: p.isHost, isBot: Boolean(p.isBot), connected: p.connected,
       score: p.score, totalVotes: p.totalVotes, handCount: p.hand.length,
       hasSubmitted: submittedSet.has(p.id), hasVoted: Boolean(s.votes[p.id])
     }));

@@ -29,7 +29,7 @@
     <section id="screen-landing" class="screen landing-screen">
       <div class="hero-block">
         <div class="hero-pills">
-          <span class="pill pill-yellow" id="total-cards-badge">85 PROMPTS • 204 CARDS</span>
+          <span class="pill pill-yellow" id="total-cards-badge">110 PROMPTS • 310 CARDS</span>
           <span class="pill pill-lime">NO INTERNET NEEDED</span>
           <span class="pill pill-red">18+ UNCENSORED</span>
         </div>
@@ -177,6 +177,7 @@
             <div id="local-add-player-box" class="local-add-box hidden">
               <input id="input-local-player" type="text" maxlength="18" placeholder="Add local player..." />
               <button id="btn-add-local-player" type="button" class="btn-secondary btn-sm">+ Add</button>
+              <button id="btn-add-bot" type="button" class="btn-ghost-yellow btn-sm">🤖 +Bot</button>
             </div>
           </div>
 
@@ -207,7 +208,7 @@
           <div class="panel">
             <div class="panel-head">
               <h3>Match Settings</h3>
-              <span id="lobby-deck-count" class="badge badge-dim">85 prompts • 204 cards</span>
+              <span id="lobby-deck-count" class="badge badge-dim">110 prompts • 310 cards</span>
             </div>
             <div class="settings-grid">
               <div class="setting-row">
@@ -268,6 +269,7 @@
 
       <div id="players-strip" class="players-strip"></div>
       <div id="phase-banner" class="turn-banner"></div>
+      <button id="btn-next-round-top" type="button" class="btn-primary btn-full hidden" style="margin-bottom:14px;">NEXT ROUND →</button>
 
       <div class="stage-wrap">
         <div id="prompt-card" class="prompt-card"></div>

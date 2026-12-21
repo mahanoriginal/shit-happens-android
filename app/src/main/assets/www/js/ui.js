@@ -162,6 +162,7 @@ class AppController {
     this.$("btn-start-game").addEventListener("click", () => this.handleStartGame());
     this.$("btn-leave-lobby").addEventListener("click", () => this.handleLeaveRoom());
     this.$("btn-add-local-player").addEventListener("click", () => this.handleAddLocalPlayer());
+    this.$("btn-add-bot").addEventListener("click", () => this.handleAddBotPlayer());
     this.$("input-local-player").addEventListener("keydown", (e) => { if (e.key === "Enter") this.handleAddLocalPlayer(); });
 
     this.$("setting-handsize").addEventListener("change", (e) => {
@@ -183,6 +184,7 @@ class AppController {
     this.$("btn-reroll-hand").addEventListener("click", () => this.handleRerollHand());
     this.$("btn-host-force").addEventListener("click", () => this.handleHostForceAdvance());
     this.$("btn-next-round").addEventListener("click", () => this.handleNextRound());
+    this.$("btn-next-round-top").addEventListener("click", () => this.handleNextRound());
     this.$("btn-local-reveal").addEventListener("click", () => this.handleLocalReveal());
     this.$("btn-leave-game").addEventListener("click", () => { if (confirm("Leave the match?")) this.handleLeaveRoom(); });
     this.$("btn-toggle-log").addEventListener("click", () => { sound.playClick(); this.$("side-drawer").classList.toggle("open"); });
@@ -417,6 +419,20 @@ class AppController {
     this.showToast("Pass-and-Play ready! Add at least 1 more player.", "info");
   }
 
+  handleAddBotPlayer() {
+    if (this.role !== "local") return;
+    sound.playClick();
+    const botNum = this.engine.state.players.filter((p) => p.isBot).length + 1;
+    const res = this.engine.addPlayer({
+      id: "bot_" + Date.now() + "_" + botNum,
+      name: `ChaosBot ${botNum}`,
+      avatar: "🤖",
+      isHost: false,
+      isBot: true
+    });
+    if (!res.ok) this.showToast(res.error, "error");
+  }
+
   handleAddLocalPlayer() {
     if (this.role !== "local") return;
     const input = this.$("input-local-player");
@@ -535,11 +551,11 @@ class AppController {
     const s = this.engine.state;
     if (s.phase === "picking") {
       const submitted = new Set(s.submissions.map((x) => x.playerId));
-      const next = s.players.find((p) => !submitted.has(p.id));
+      const next = s.players.find((p) => !p.isBot && !submitted.has(p.id));
       return next ? next.id : this.myId;
     }
     if (s.phase === "voting") {
-      const next = s.players.find((p) => !s.votes[p.id]);
+      const next = s.players.find((p) => !p.isBot && !s.votes[p.id]);
       return next ? next.id : this.myId;
     }
     return this.myId;
@@ -820,8 +836,10 @@ class AppController {
 
     this._renderPromptCard(state.currentPrompt, previewCard);
 
+    const humanCount = state.players.filter((p) => !p.isBot).length;
     const needsLocalCurtain =
       this.role === "local" &&
+      humanCount > 1 &&
       (state.phase === "picking" || state.phase === "voting") &&
       this.localRevealedPlayerId !== state.viewerId;
 
@@ -837,6 +855,7 @@ class AppController {
     const showTable = (state.phase === "voting" || state.phase === "results") && !needsLocalCurtain;
     this.$("section-picking").classList.toggle("hidden", !showPicking);
     this.$("section-table").classList.toggle("hidden", !showTable);
+    if (state.phase !== "results") this.$("btn-next-round-top").classList.add("hidden");
 
     const forceBtn = this.$("btn-host-force");
     const showForce = this.role === "host" && ((state.phase === "picking" && state.submissions.length > 0) || state.phase === "voting");
@@ -977,9 +996,13 @@ class AppController {
     });
 
     const nextBtn = this.$("btn-next-round");
+    const nextBtnTop = this.$("btn-next-round-top");
     nextBtn.classList.toggle("hidden", !isResults);
+    nextBtnTop.classList.toggle("hidden", !isResults);
     if (isResults) {
-      nextBtn.textContent = state.winnerIds && state.winnerIds.length > 0 ? "VIEW FINAL PODIUM 🏆" : `NEXT ROUND (${state.roundNumber + 1}) →`;
+      const label = state.winnerIds && state.winnerIds.length > 0 ? "VIEW FINAL PODIUM 🏆" : `START ROUND ${state.roundNumber + 1} →`;
+      nextBtn.textContent = label;
+      nextBtnTop.textContent = label;
     }
   }
 
