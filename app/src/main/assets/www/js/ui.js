@@ -178,6 +178,14 @@ class AppController {
     this.$("btn-toggle-custom").addEventListener("click", () => { sound.playClick(); this.$("custom-builder-box").classList.toggle("hidden"); });
     this.$("btn-add-custom-response").addEventListener("click", () => this.handleAddCustomResponse());
     this.$("btn-add-custom-prompt").addEventListener("click", () => this.handleAddCustomPrompt());
+    this.$("btn-import-cards").addEventListener("click", () => {
+      if (this.role !== "host" && this.role !== "local") { this.showToast("Only the host can import cards into the deck.", "error"); return; }
+      sound.playClick(); this.$("input-import-cards").click();
+    });
+    this.$("input-import-cards").addEventListener("change", (e) => this.handleImportCardsFile(e.target.files[0]));
+    this.$("btn-export-cards").addEventListener("click", () => this.handleExportCards());
+    this.$("btn-copy-ai-prompt").addEventListener("click", () => this.handleCopyAiPrompt());
+    this.$("btn-clear-imported").addEventListener("click", () => this.handleClearImported());
 
     // Active Game
     this.$("btn-lock-card").addEventListener("click", () => this.handleLockInCard());
@@ -595,6 +603,123 @@ class AppController {
     this.showToast("Custom prompt added!", "success");
   }
 
+
+  // ==================== AI CARD IMPORT / EXPORT ====================
+
+  _allCards() {
+    const st = this.viewState || {};
+    const prompts = [...MASTER_PROMPTS, ...(st.customPrompts || []), ...(st.importedPrompts || [])];
+    const responses = [...MASTER_RESPONSES, ...(st.customResponses || []), ...(st.importedResponses || [])];
+    return { prompts, responses };
+  }
+
+  async _copyText(text) {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch {}
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.focus(); ta.select();
+      const ok = document.execCommand("copy");
+      ta.remove();
+      return ok;
+    } catch { return false; }
+  }
+
+  async handleImportCardsFile(file) {
+    this.$("input-import-cards").value = "";
+    if (!file) return;
+    let data;
+    try {
+      const text = await file.text();
+      const start = text.indexOf("{"), end = text.lastIndexOf("}");
+      data = JSON.parse(start >= 0 && end > start ? text.slice(start, end + 1) : text);
+    } catch {
+      this.showToast("That file is not valid JSON.", "error");
+      return;
+    }
+    const res = this.engine.importCards(data);
+    if (!res.ok) { this.showToast(res.error, "error"); return; }
+    const p = res.stats.prompts, r = res.stats.responses;
+    sound.playRevealPhase();
+    this.showToast(
+      `📥 Prompts: +${p.added} added, ${p.skipped} duplicates skipped, ${p.invalid} invalid. ` +
+      `Cards: +${r.added} added, ${r.skipped} duplicates skipped, ${r.invalid} invalid.`,
+      "success"
+    );
+  }
+
+  async handleExportCards() {
+    sound.playClick();
+    const { prompts, responses } = this._allCards();
+    const data = {
+      prompts: prompts.map((x) => ({ text: x.text, pack: x.pack })),
+      responses: responses.map((x) => ({ text: x.text, pack: x.pack, emoji: x.emoji || "🃏" }))
+    };
+    const json = JSON.stringify(data, null, 2);
+    let downloaded = false;
+    try {
+      const blob = new Blob([json], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url; a.download = "shit-happens-cards.json";
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      downloaded = true;
+    } catch {}
+    const copied = await this._copyText(json);
+    this.showToast(
+      downloaded
+        ? `📤 Exported ${prompts.length} prompts & ${responses.length} cards${copied ? " (also copied to clipboard)" : ""}.`
+        : copied ? "📤 Cards JSON copied to clipboard." : "Export failed on this device.",
+      downloaded || copied ? "success" : "error"
+    );
+  }
+
+  async handleCopyAiPrompt() {
+    sound.playClick();
+    const { prompts, responses } = this._allCards();
+    const prompt =
+`You are writing new cards for "Shit Happens", a fill-in-the-blank party voting game. Each round a prompt card with a blank is shown, every player plays a disaster response card from their hand to fill the blank, and everyone votes for the funniest/worst combination.
+
+Write 30 NEW prompt cards and 60 NEW disaster response cards.
+
+Rules:
+- Prompts: one sentence with exactly one blank written as _____ (five underscores), e.g. "Nothing ruins a relaxing weekend faster than _____."
+- Responses: short disaster phrases that can fill any blank, usually starting with an "-ing" verb, e.g. "stepping in a mysterious wet spot while wearing fresh socks". No capital letter at the start, no period at the end.
+- Tone: funny adult party humor — embarrassing, gross, awkward, cursed everyday disasters. Not explicit, no graphic sexual content, no hate toward protected groups, no real people's names.
+- Every card must be original and different from ALL existing cards listed below. Do not repeat or slightly reword any of them.
+
+Reply with ONLY valid JSON in exactly this format, no markdown fences, no explanation:
+{"prompts":[{"text":"... _____ ..."}],"responses":[{"text":"...","emoji":"💩"}]}
+Give each response one fitting emoji.
+
+EXISTING PROMPTS (do not repeat):
+${prompts.map((x) => "- " + x.text).join("\n")}
+
+EXISTING RESPONSE CARDS (do not repeat):
+${responses.map((x) => "- " + x.text).join("\n")}`;
+    const ok = await this._copyText(prompt);
+    this.showToast(ok ? "🤖 AI prompt copied! Paste it into any AI, save its JSON reply as a file, then Import cards." : "Copy failed on this device.", ok ? "success" : "error");
+  }
+
+  handleClearImported() {
+    if (this.role !== "host" && this.role !== "local") { this.showToast("Only the host can clear imported cards.", "error"); return; }
+    const st = this.viewState || {};
+    const total = (st.importedPromptsCount || 0) + (st.importedResponsesCount || 0);
+    if (!total) { this.showToast("No imported cards to clear.", "info"); return; }
+    if (!confirm(`Delete all ${total} imported cards from this phone? Built-in and custom cards stay.`)) return;
+    sound.playClick();
+    this.engine.clearImported();
+    this.showToast("🗑 Imported cards cleared.", "success");
+  }
+
   handleLocalReveal() {
     sound.playClick();
     if (this.viewState) { this.localRevealedPlayerId = this.viewState.viewerId; this._renderGame(this.viewState); }
@@ -745,8 +870,8 @@ class AppController {
 
     const packsBox = this.$("lobby-packs");
     packsBox.innerHTML = "";
-    let totalP = state.customPromptsCount || 0;
-    let totalR = state.customResponsesCount || 0;
+    let totalP = (state.customPromptsCount || 0) + (state.importedPromptsCount || 0);
+    let totalR = (state.customResponsesCount || 0) + (state.importedResponsesCount || 0);
     Object.values(PACK_META).forEach((pack) => {
       const enabled = state.settings.enabledPacks.includes(pack.id);
       const pCount = MASTER_PROMPTS.filter((p) => p.pack === pack.id).length;
@@ -770,6 +895,8 @@ class AppController {
     });
     this.$("lobby-deck-count").textContent = `${totalP} prompts • ${totalR} cards`;
 
+    const impCount = this.$("imported-count");
+    if (impCount) impCount.textContent = `Imported: ${state.importedPromptsCount || 0} prompts • ${state.importedResponsesCount || 0} cards (saved on this phone, shuffled into every game)`;
     const ccList = this.$("custom-items-list");
     ccList.innerHTML = "";
     (state.customPrompts || []).forEach((p) => {

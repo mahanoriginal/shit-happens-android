@@ -1,5 +1,26 @@
 import { MASTER_PROMPTS, MASTER_RESPONSES, PACK_META, shuffleArray } from "./cards.js";
 
+const IMPORTED_KEY = "sh_imported_cards_v1";
+
+export function normalizeCardText(text) {
+  return String(text || "")
+    .toLowerCase()
+    .replace(/_+/g, " blank ")
+    .replace(/[^\p{L}\p{N} ]+/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function loadImported() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(IMPORTED_KEY) || "{}");
+    return {
+      prompts: Array.isArray(raw.prompts) ? raw.prompts.filter((x) => x && x.text) : [],
+      responses: Array.isArray(raw.responses) ? raw.responses.filter((x) => x && x.text) : []
+    };
+  } catch { return { prompts: [], responses: [] }; }
+}
+
 export const DEFAULT_SETTINGS = {
   handSize: 3,
   targetScore: 5,
@@ -23,6 +44,8 @@ export class GameEngine {
       settings: { ...DEFAULT_SETTINGS, enabledPacks: [...DEFAULT_SETTINGS.enabledPacks] },
       customPrompts: [],
       customResponses: [],
+      importedPrompts: loadImported().prompts,
+      importedResponses: loadImported().responses,
       players: [],
       promptDeck: [],
       responseDeck: [],
@@ -51,7 +74,7 @@ export class GameEngine {
     const prevPlayers = keepPlayers
       ? this.state.players.map((p) => ({ ...p, score: 0, totalVotes: 0, rerollsLeft: 1, hand: [] }))
       : [];
-    const { mode, roomCode, hostId, settings, customPrompts, customResponses } = this.state;
+    const { mode, roomCode, hostId, settings, customPrompts, customResponses, importedPrompts, importedResponses } = this.state;
     this.state = this._createInitialState();
     this.state.mode = mode;
     this.state.roomCode = roomCode;
@@ -59,6 +82,8 @@ export class GameEngine {
     this.state.settings = settings;
     this.state.customPrompts = customPrompts;
     this.state.customResponses = customResponses;
+    this.state.importedPrompts = importedPrompts;
+    this.state.importedResponses = importedResponses;
     this.state.players = prevPlayers;
     this._notify();
   }
@@ -143,11 +168,75 @@ export class GameEngine {
     this._notify();
   }
 
+  _saveImported() {
+    try {
+      localStorage.setItem(IMPORTED_KEY, JSON.stringify({
+        prompts: this.state.importedPrompts,
+        responses: this.state.importedResponses
+      }));
+    } catch {}
+  }
+
+  importCards(data) {
+    const stats = {
+      prompts: { added: 0, skipped: 0, invalid: 0 },
+      responses: { added: 0, skipped: 0, invalid: 0 }
+    };
+    if (!data || typeof data !== "object") return { ok: false, error: "File is not valid card JSON.", stats };
+    const rawPrompts = Array.isArray(data.prompts) ? data.prompts : [];
+    const rawResponses = Array.isArray(data.responses) ? data.responses
+      : Array.isArray(data.cards) ? data.cards : [];
+    if (!rawPrompts.length && !rawResponses.length) {
+      return { ok: false, error: "No prompts or responses found in file.", stats };
+    }
+    const seenP = new Set([...MASTER_PROMPTS, ...this.state.customPrompts, ...this.state.importedPrompts].map((x) => normalizeCardText(x.text)));
+    const seenR = new Set([...MASTER_RESPONSES, ...this.state.customResponses, ...this.state.importedResponses].map((x) => normalizeCardText(x.text)));
+    const stamp = Date.now();
+    rawPrompts.forEach((item, i) => {
+      let text = typeof item === "string" ? item : item && item.text;
+      if (typeof text !== "string" || !text.trim()) { stats.prompts.invalid++; return; }
+      text = text.trim().slice(0, 180);
+      if (!/_{3,}/.test(text)) text = text.replace(/[.!?]*$/, "") + " _____.";
+      const key = normalizeCardText(text);
+      if (!key || seenP.has(key)) { stats.prompts.skipped++; return; }
+      seenP.add(key);
+      const pack = item && PACK_META[item.pack] ? item.pack : "custom";
+      this.state.importedPrompts.push({ id: `imp_p_${stamp}_${i}`, pack, text });
+      stats.prompts.added++;
+    });
+    rawResponses.forEach((item, i) => {
+      let text = typeof item === "string" ? item : item && item.text;
+      if (typeof text !== "string" || !text.trim()) { stats.responses.invalid++; return; }
+      text = text.trim().slice(0, 150);
+      const key = normalizeCardText(text);
+      if (!key || seenR.has(key)) { stats.responses.skipped++; return; }
+      seenR.add(key);
+      const pack = item && PACK_META[item.pack] ? item.pack : "custom";
+      const emoji = item && typeof item.emoji === "string" && item.emoji.trim()
+        ? item.emoji.trim().slice(0, 4) : "🃏";
+      this.state.importedResponses.push({ id: `imp_r_${stamp}_${i}`, pack, emoji, text });
+      stats.responses.added++;
+    });
+    this._saveImported();
+    this._pushLog(`📥 Imported ${stats.prompts.added} prompts & ${stats.responses.added} cards.`);
+    this._notify();
+    return { ok: true, stats };
+  }
+
+  clearImported() {
+    const count = this.state.importedPrompts.length + this.state.importedResponses.length;
+    this.state.importedPrompts = [];
+    this.state.importedResponses = [];
+    this._saveImported();
+    this._notify();
+    return count;
+  }
+
   getActivePools() {
     const enabled = new Set(this.state.settings.enabledPacks);
     return {
-      prompts: [...MASTER_PROMPTS.filter((p) => enabled.has(p.pack)), ...this.state.customPrompts],
-      responses: [...MASTER_RESPONSES.filter((r) => enabled.has(r.pack)), ...this.state.customResponses]
+      prompts: [...MASTER_PROMPTS.filter((p) => enabled.has(p.pack)), ...this.state.customPrompts, ...this.state.importedPrompts],
+      responses: [...MASTER_RESPONSES.filter((r) => enabled.has(r.pack)), ...this.state.customResponses, ...this.state.importedResponses]
     };
   }
 
@@ -447,6 +536,10 @@ export class GameEngine {
       customResponses: s.phase === "lobby" ? s.customResponses : [],
       customPromptsCount: s.customPrompts.length,
       customResponsesCount: s.customResponses.length,
+      importedPrompts: s.phase === "lobby" ? s.importedPrompts : [],
+      importedResponses: s.phase === "lobby" ? s.importedResponses : [],
+      importedPromptsCount: s.importedPrompts.length,
+      importedResponsesCount: s.importedResponses.length,
       players: safePlayers, roundNumber: s.roundNumber, currentPrompt: s.currentPrompt,
       myHand: viewer ? viewer.hand : [], myRerollsLeft: viewer ? viewer.rerollsLeft : 0,
       mySubmittedCard: mySub ? mySub.card : null, myVoteSubId: s.votes[viewerId] || null,
