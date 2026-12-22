@@ -2,7 +2,11 @@
 // SHIT HAPPENS OFFLINE — CANVAS PARTICLE FX & NATIVE ANDROID HAPTICS ENGINE
 // ============================================================================
 
-const COLORS = ["#FFD60A", "#FF3B5C", "#A3E635", "#D946EF", "#38BDF8", "#FB923C", "#FFFFFF"];
+// Print palette: hazard yellow, stamp red, felt green, ink, paper
+const COLORS = ["#FFC400", "#CF3527", "#2E7D4F", "#20180E", "#FBF4E2", "#D9A400"];
+const reducedMotion = () =>
+  typeof window.matchMedia === "function" &&
+  window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 class FxEngine {
   constructor() {
@@ -39,6 +43,7 @@ class FxEngine {
   }
 
   shakeScreen() {
+    if (reducedMotion()) return;
     const el = document.querySelector(".app-shell");
     if (!el) return;
     el.classList.remove("fx-shake");
@@ -48,6 +53,7 @@ class FxEngine {
   }
 
   burstSparks(x = window.innerWidth / 2, y = window.innerHeight * 0.55, count = 26) {
+    if (reducedMotion()) return;
     if (!this.ctx) this.init();
     for (let i = 0; i < count; i++) {
       const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
@@ -70,6 +76,7 @@ class FxEngine {
   }
 
   confettiStorm(count = 85) {
+    if (reducedMotion()) return;
     if (!this.ctx) this.init();
     const w = window.innerWidth;
     for (let i = 0; i < count; i++) {
