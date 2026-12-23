@@ -2,7 +2,8 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0b0d" />
   <title>SHIT HAPPENS — Offline Party Game</title>
   <link rel="stylesheet" href="css/style.css" />
 </head>
@@ -14,71 +15,41 @@
 
   <header class="topbar">
     <div class="topbar-brand">
-      <span class="brand-logo">💩</span>
-      <span class="brand-title">SHIT HAPPENS <span class="brand-sub">OFFLINE</span></span>
+      <span class="brand-logo" aria-hidden="true"><svg viewBox="0 0 48 48"><path d="M24 3 42 12v14c0 10-8 16-18 19C14 42 6 36 6 26V12Z" fill="#17171c" stroke="#ffc400" stroke-width="3"/><path d="M15 20h18M18 20v8M30 20v8M17 34h14" stroke="#f2ead8" stroke-width="3.4" stroke-linecap="square"/><circle cx="18" cy="15" r="2.4" fill="#d92323"/><circle cx="30" cy="15" r="2.4" fill="#d92323"/></svg></span>
+      <span class="brand-title">SHIT<span class="brand-accent">HAPPENS</span></span>
     </div>
     <div class="topbar-actions">
-      <span id="net-pill" class="net-pill hidden">● Live</span>
-      <button id="btn-rules" type="button" class="btn-ghost btn-icon">📖</button>
-      <button id="btn-mute" type="button" class="btn-ghost btn-icon">🔊</button>
+      <span id="net-pill" class="net-pill hidden">LIVE</span>
+      <button id="btn-rules" type="button" class="btn-ghost btn-icon" aria-label="Rules"></button>
+      <button id="btn-mute" type="button" class="btn-ghost btn-icon" aria-label="Sound and haptics"></button>
     </div>
+    <div id="device-status-bar" class="device-status-bar"></div>
   </header>
 
   <main class="app-shell">
-    <!-- ==================== 1. LANDING SCREEN ==================== -->
+    <!-- ==================== 1. LANDING / LOBBY SHELL ==================== -->
     <section id="screen-landing" class="screen landing-screen">
-      <div class="hero-block">
-        <div class="hero-pills">
-          <span class="pill pill-yellow" id="total-cards-badge">110 PROMPTS • 310 CARDS</span>
-          <span class="pill pill-lime">NO INTERNET NEEDED</span>
-          <span class="pill pill-red">18+ UNCENSORED</span>
+      <div class="identity-strip">
+        <button id="btn-avatar" type="button" class="avatar-badge" aria-label="Choose avatar"></button>
+        <div class="identity-name">
+          <label for="input-name">CALLSIGN</label>
+          <input id="input-name" type="text" maxlength="18" placeholder="YOUR NAME" autocomplete="off" enterkeyhint="done" />
         </div>
-        <h1 class="hero-title">OUT-MISERY <span class="text-yellow">YOUR</span> SQUAD.</h1>
-        <p class="hero-sub">
-          Host an offline room over <b>Hotspot</b> AND <b>Bluetooth</b> at the same time. Connect 3–7+ friends in the same room with zero internet.
-        </p>
-        <div id="device-status-bar" class="device-status-bar"></div>
       </div>
 
-      <div class="landing-card">
-        <div class="profile-row">
-          <div class="field-group">
-            <label for="input-name">YOUR NAME</label>
-            <input id="input-name" type="text" maxlength="18" placeholder="e.g. ChaosGremlin" autocomplete="off" />
-          </div>
-          <div class="field-group">
-            <label>AVATAR</label>
-            <div id="avatar-picker" class="avatar-picker"></div>
-          </div>
+      <div class="landing-emblem" aria-hidden="true">
+        <svg viewBox="0 0 200 150"><path d="M100 8 176 42v44c0 34-34 50-76 62C58 136 24 120 24 86V42Z" fill="none" stroke="#2a2a30" stroke-width="5"/><path d="M55 62h90M68 62v34M132 62v34M62 112h76" stroke="#232329" stroke-width="10" stroke-linecap="square"/><path d="M40 30 160 128M160 30 40 128" stroke="#1b1b20" stroke-width="7"/></svg>
+      </div>
+
+      <div class="thumb-zone">
+        <button id="btn-host-offline" type="button" class="btn-primary btn-xl btn-full btn-host">HOST ROOM</button>
+        <div class="join-row-cta">
+          <button id="btn-open-join-hotspot" type="button" class="btn-secondary btn-join">JOIN<br /><span>HOTSPOT</span></button>
+          <button id="btn-open-join-bt" type="button" class="btn-secondary btn-join">JOIN<br /><span>BLUETOOTH</span></button>
         </div>
-
-        <div class="divider"></div>
-
-        <!-- HOST HYBRID OFFLINE ROOM -->
-        <div class="action-box action-box-primary" style="margin-bottom: 14px;">
-          <h3>🚀 Host Offline Group Room</h3>
-          <p>Opens <b>Hotspot Auto-Discovery</b> AND <b>7 Bluetooth channels</b> simultaneously so friends can join however they want.</p>
-          <button id="btn-host-offline" type="button" class="btn-primary btn-xl btn-full">HOST ROOM (HOTSPOT + BLUETOOTH) 🔥</button>
-          <button id="btn-open-hotspot-settings" type="button" class="btn-ghost btn-sm btn-full" style="margin-top:4px;">⚙️ Open Phone Hotspot Settings</button>
-        </div>
-
-        <!-- JOIN VIA HOTSPOT OR BLUETOOTH -->
-        <div class="landing-grid">
-          <div class="action-box">
-            <h3>📶 Join via Hotspot</h3>
-            <p>Connect to the host's Mobile Hotspot (or same Wi-Fi) and tap their room on the radar.</p>
-            <button id="btn-open-join-hotspot" type="button" class="btn-secondary btn-full">FIND HOTSPOT ROOM →</button>
-          </div>
-          <div class="action-box">
-            <h3>🔵 Join via Bluetooth</h3>
-            <p>No hotspot? Connect directly to the host's phone over Bluetooth.</p>
-            <button id="btn-open-join-bt" type="button" class="btn-secondary btn-full">FIND BLUETOOTH HOST →</button>
-          </div>
-        </div>
-
-        <div class="local-bar">
-          <span>Only one phone? Pass it around:</span>
-          <button id="btn-play-local" type="button" class="btn-ghost-yellow">🎮 Local Pass-and-Play</button>
+        <div class="landing-minor">
+          <button id="btn-play-local" type="button" class="btn-ghost-yellow">PASS &amp; PLAY</button>
+          <button id="btn-open-hotspot-settings" type="button" class="btn-ghost">HOTSPOT SETTINGS</button>
         </div>
       </div>
     </section>
@@ -96,7 +67,7 @@
       <div class="panel" style="margin-bottom: 16px;">
         <div class="panel-head">
           <h3>Auto-Discovered Rooms</h3>
-          <button id="btn-rescan-hotspot" type="button" class="btn-ghost-yellow btn-sm">🔄 Rescan</button>
+          <button id="btn-rescan-hotspot" type="button" class="btn-ghost-yellow btn-sm">RESCAN</button>
         </div>
         <div id="hotspot-rooms-list" class="discovered-list"></div>
       </div>
@@ -127,8 +98,8 @@
         <div class="panel-head">
           <h3>Paired &amp; Nearby Phones</h3>
           <div style="display:flex;gap:8px;">
-            <button id="btn-bt-perms" type="button" class="btn-ghost btn-sm">🔑 Perms</button>
-            <button id="btn-scan-bt" type="button" class="btn-primary btn-sm">🔍 Scan Nearby</button>
+            <button id="btn-bt-perms" type="button" class="btn-ghost btn-sm">PERMS</button>
+            <button id="btn-scan-bt" type="button" class="btn-primary btn-sm">SCAN NEARBY</button>
           </div>
         </div>
         <p class="panel-hint">Tap the host's phone below to join their room directly over Bluetooth.</p>
@@ -152,17 +123,17 @@
       <div id="lobby-host-beacon" class="host-beacon-card hidden">
         <div class="hb-row">
           <div>
-            <span class="eyebrow">📶 HOTSPOT / LAN IP</span>
+            <span class="eyebrow">HOTSPOT / LAN IP</span>
             <div id="host-ip-display" class="host-ip-big">192.168.43.1</div>
           </div>
-          <button id="btn-lobby-hotspot-settings" type="button" class="btn-secondary btn-sm">⚙️ Hotspot</button>
+          <button id="btn-lobby-hotspot-settings" type="button" class="btn-secondary btn-sm">HOTSPOT</button>
         </div>
         <div class="hb-row" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);">
           <div>
-            <span class="eyebrow">🔵 BLUETOOTH HOST</span>
+            <span class="eyebrow">BLUETOOTH HOST</span>
             <div id="host-bt-display" class="host-bt-sub">Ready</div>
           </div>
-          <button id="btn-bt-discoverable" type="button" class="btn-ghost-yellow btn-sm">📡 Discoverable</button>
+          <button id="btn-bt-discoverable" type="button" class="btn-ghost-yellow btn-sm">DISCOVERABLE</button>
         </div>
       </div>
 
@@ -177,13 +148,13 @@
             <div id="local-add-player-box" class="local-add-box hidden">
               <input id="input-local-player" type="text" maxlength="18" placeholder="Add local player..." />
               <button id="btn-add-local-player" type="button" class="btn-secondary btn-sm">+ Add</button>
-              <button id="btn-add-bot" type="button" class="btn-ghost-yellow btn-sm">🤖 +Bot</button>
+              <button id="btn-add-bot" type="button" class="btn-ghost-yellow btn-sm">+ BOT</button>
             </div>
           </div>
 
           <div class="panel">
             <div class="panel-head">
-              <h3>🃏 Inside-Joke Card Studio</h3>
+              <h3>CARD STUDIO</h3>
               <button id="btn-toggle-custom" type="button" class="btn-ghost btn-sm">+ Add</button>
             </div>
             <p class="panel-hint">Sneak custom cards or prompts roasting your friends into the deck!</p>
@@ -191,7 +162,7 @@
               <label class="mini-label">Custom Disaster Card ("-ing" phrasing)</label>
               <div class="cc-row-split-resp">
                 <input id="cr-text" type="text" maxlength="150" placeholder="e.g. texting your ex while drunk at 3 AM" />
-                <input id="cr-emoji" type="text" maxlength="4" value="🃏" />
+                <input id="cr-emoji" type="text" maxlength="4" value="★" />
                 <button id="btn-add-custom-response" type="button" class="btn-primary btn-sm">+ Card</button>
               </div>
               <label class="mini-label" style="margin-top:8px;">Custom Prompt (use _____ for the blank)</label>
@@ -202,12 +173,12 @@
             </div>
             <div id="custom-items-list" class="custom-cards-list"></div>
             <div class="ai-cards-box">
-              <label class="mini-label">🤖 AI CARD PACKS</label>
+              <label class="mini-label">AI CARD PACKS</label>
               <div class="ai-cards-row">
-                <button id="btn-import-cards" type="button" class="btn-secondary btn-sm">📥 Import cards</button>
-                <button id="btn-export-cards" type="button" class="btn-ghost btn-sm">📤 Export cards</button>
-                <button id="btn-copy-ai-prompt" type="button" class="btn-ghost-yellow btn-sm">🤖 Copy AI prompt</button>
-                <button id="btn-clear-imported" type="button" class="btn-ghost btn-sm">🗑 Clear imported</button>
+                <button id="btn-import-cards" type="button" class="btn-secondary btn-sm">IMPORT</button>
+                <button id="btn-export-cards" type="button" class="btn-ghost btn-sm">EXPORT</button>
+                <button id="btn-copy-ai-prompt" type="button" class="btn-ghost-yellow btn-sm">COPY AI PROMPT</button>
+                <button id="btn-clear-imported" type="button" class="btn-ghost btn-sm">CLEAR</button>
               </div>
               <p id="imported-count" class="panel-hint" style="margin:6px 0 0;">Imported: 0 prompts • 0 cards</p>
               <input id="input-import-cards" type="file" accept=".json,application/json,text/plain" class="hidden" />
@@ -255,7 +226,7 @@
           </div>
 
           <div class="lobby-cta-box">
-            <button id="btn-start-game" type="button" class="btn-primary btn-xl btn-full">START GAME 🔥</button>
+            <button id="btn-start-game" type="button" class="btn-primary btn-xl btn-full">START GAME</button>
             <div id="guest-wait-msg" class="guest-wait hidden">Waiting for the host to start...</div>
           </div>
         </div>
@@ -269,11 +240,11 @@
           <span id="game-round" class="badge badge-yellow">R1</span>
           <span id="game-hand-badge" class="badge badge-dim">3 CARDS</span>
           <span id="game-target-info" class="badge badge-dim">TO 5 PTS</span>
-          <span id="game-timer" class="badge badge-red hidden">⏱ 30s</span>
+          <span id="game-timer" class="badge badge-red hidden">30s</span>
         </div>
         <div class="game-bar-right">
-          <button id="btn-host-force" type="button" class="btn-ghost-yellow btn-sm hidden">⚡ Reveal</button>
-          <button id="btn-toggle-log" type="button" class="btn-ghost btn-sm">💬</button>
+          <button id="btn-host-force" type="button" class="btn-ghost-yellow btn-sm hidden">REVEAL</button>
+          <button id="btn-toggle-log" type="button" class="btn-ghost btn-sm">LOG</button>
           <button id="btn-leave-game" type="button" class="btn-danger-ghost btn-sm">✕</button>
         </div>
       </div>
@@ -289,7 +260,7 @@
       <div id="local-curtain" class="local-curtain hidden">
         <h3 id="local-curtain-title">Pass phone to Player</h3>
         <p id="local-curtain-sub">Tap below to secretly view your hand.</p>
-        <button id="btn-local-reveal" type="button" class="btn-primary btn-xl">REVEAL MY SCREEN 👀</button>
+        <button id="btn-local-reveal" type="button" class="btn-primary btn-xl">REVEAL MY SCREEN</button>
       </div>
 
       <div id="section-picking" class="picking-section hidden">
@@ -303,7 +274,7 @@
           <div class="hand-toolbar">
             <h3>Your Private Hand</h3>
             <div class="hand-toolbar-btns">
-              <button id="btn-reroll-hand" type="button" class="btn-ghost btn-sm">🔄 Dump (1)</button>
+              <button id="btn-reroll-hand" type="button" class="btn-ghost btn-sm">DUMP (1)</button>
               <button id="btn-lock-card" type="button" class="btn-primary btn-sm" disabled>TAP A CARD</button>
             </div>
           </div>
@@ -341,23 +312,31 @@
     <!-- ==================== 4. GAME OVER SCREEN ==================== -->
     <section id="screen-gameover" class="screen gameover-screen hidden">
       <div class="gameover-card">
-        <div id="winner-avatar" class="winner-avatar">🏆</div>
+        <div id="winner-avatar" class="winner-avatar"></div>
         <span class="eyebrow">MISERY CHAMPION</span>
         <h2 id="winner-name" class="winner-name">Player Wins!</h2>
         <p id="winner-sub" class="winner-sub"></p>
         <div id="gameover-leaderboard" class="leaderboard"></div>
         <div class="gameover-actions">
-          <button id="btn-play-again" type="button" class="btn-primary btn-xl btn-full">PLAY AGAIN 🔥</button>
+          <button id="btn-play-again" type="button" class="btn-primary btn-xl btn-full">PLAY AGAIN</button>
           <button id="btn-gameover-home" type="button" class="btn-ghost btn-full">Return Home</button>
         </div>
       </div>
     </section>
   </main>
 
+  <div id="modal-avatar" class="modal-backdrop sheet-backdrop hidden">
+    <div class="bottom-sheet" role="dialog" aria-label="Choose avatar">
+      <div class="sheet-grip" aria-hidden="true"></div>
+      <div class="modal-head"><h2>CHOOSE YOUR EMBLEM</h2><button id="btn-close-avatar" type="button" class="btn-ghost btn-sm">CLOSE</button></div>
+      <div id="avatar-picker" class="avatar-picker"></div>
+    </div>
+  </div>
+
   <div id="modal-rules" class="modal-backdrop hidden">
     <div class="modal-card">
       <div class="modal-head">
-        <h2>📖 How to Play</h2>
+        <h2>HOW TO PLAY</h2>
         <button id="btn-close-rules" type="button" class="btn-ghost btn-sm">✕</button>
       </div>
       <div class="modal-body">

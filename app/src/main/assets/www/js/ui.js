@@ -11,6 +11,33 @@ import { fx } from "./fx.js";
 
 const AVATARS = ["💩", "🤡", "💀", "🔥", "🤮", "😈", "🦝", "🍺", "🧻", "🚨", "🧠", "⚡"];
 const EMOTES = ["💀", "😂", "🤮", "🔥", "🤡", "🚨", "🙏", "💩"];
+// Avatar emblems: stored/synced value remains the legacy emoji string so
+// old-version guests/hosts keep working; rendering maps it to an SVG emblem.
+const EMBLEM_PATHS = {
+  "💩": '<path d="M24 6c3 6-4 7-2 12 7-3 13 2 13 8H13c0-6 6-11 13-8 2-5-5-6-2-12Z" fill="#8a5a2b" stroke="#000" stroke-width="2.5"/><circle cx="19" cy="31" r="2.2" fill="#f2ead8"/><circle cx="29" cy="31" r="2.2" fill="#f2ead8"/><path d="M18 38h12" stroke="#f2ead8" stroke-width="2.6"/>',
+  "🤡": '<circle cx="24" cy="24" r="16" fill="#f2ead8" stroke="#000" stroke-width="2.5"/><circle cx="24" cy="27" r="4.5" fill="#d92323" stroke="#000" stroke-width="2"/><path d="M14 17l6 4M34 17l-6 4" stroke="#000" stroke-width="3"/><path d="M15 36c5 4 13 4 18 0" fill="none" stroke="#d92323" stroke-width="3"/>',
+  "💀": '<path d="M24 5a15 15 0 0 1 15 15c0 6-3 9-6 11v6H15v-6c-3-2-6-5-6-11A15 15 0 0 1 24 5Z" fill="#f2ead8" stroke="#000" stroke-width="2.5"/><circle cx="17" cy="23" r="4" fill="#0b0b0d"/><circle cx="31" cy="23" r="4" fill="#0b0b0d"/><path d="M24 27l-2.5 6h5Z" fill="#0b0b0d"/><path d="M19 37v5M24 37v5M29 37v5" stroke="#000" stroke-width="2.4"/>',
+  "🔥": '<path d="M24 3c2 9 12 13 12 24a12 12 0 0 1-24 0c0-6 3-9 6-13 1 4 3 6 5 7-1-7 0-13 1-18Z" fill="#d92323" stroke="#000" stroke-width="2.5"/><path d="M24 20c1 5 6 7 6 12a6 6 0 0 1-12 0c0-5 4-7 6-12Z" fill="#ffc400"/>',
+  "🤮": '<circle cx="24" cy="21" r="14" fill="#7da33a" stroke="#000" stroke-width="2.5"/><path d="M15 17l6 4M33 17l-6 4" stroke="#000" stroke-width="3"/><path d="M17 30h14l-2 12H19Z" fill="#a8c256" stroke="#000" stroke-width="2.5"/>',
+  "😈": '<path d="M10 6l7 9M38 6l-7 9" stroke="#d92323" stroke-width="5" stroke-linecap="square"/><circle cx="24" cy="26" r="15" fill="#7a0e0e" stroke="#000" stroke-width="2.5"/><path d="M14 22l7 3M34 22l-7 3" stroke="#ffc400" stroke-width="3"/><path d="M15 34c5 4 13 4 18 0l-4 5-3-4-4 4-3-4Z" fill="#f2ead8"/>',
+  "🦝": '<path d="M9 10l9 5M39 10l-9 5" stroke="#8a8f98" stroke-width="6" stroke-linecap="square"/><circle cx="24" cy="26" r="15" fill="#8a8f98" stroke="#000" stroke-width="2.5"/><path d="M9 24h30l-4 8H13Z" fill="#141419"/><circle cx="18" cy="27" r="2" fill="#f2ead8"/><circle cx="30" cy="27" r="2" fill="#f2ead8"/><path d="M20 38h8" stroke="#000" stroke-width="2.6"/>',
+  "🍺": '<path d="M12 12h20v28H12Z" fill="#ffc400" stroke="#000" stroke-width="2.5"/><path d="M32 18h6a5 5 0 0 1 0 12h-6" fill="none" stroke="#f2ead8" stroke-width="4"/><path d="M10 12c0-5 6-6 8-3 2-4 9-4 11 0 3-2 7 0 6 3Z" fill="#f2ead8" stroke="#000" stroke-width="2.2"/><path d="M18 20v14M25 20v14" stroke="#c79400" stroke-width="3.4"/>',
+  "🧻": '<rect x="13" y="8" width="22" height="26" fill="#f2ead8" stroke="#000" stroke-width="2.5"/><ellipse cx="24" cy="10" rx="8" ry="3.4" fill="#cbbfa5" stroke="#000" stroke-width="2"/><path d="M18 34v9h12v-9" fill="#e6dcc4" stroke="#000" stroke-width="2.2"/><path d="M17 20h14M17 27h14" stroke="#cbbfa5" stroke-width="2.6"/>',
+  "🚨": '<path d="M13 38a11 11 0 0 1 22 0Z" fill="#d92323" stroke="#000" stroke-width="2.5"/><rect x="9" y="38" width="30" height="5" fill="#26262e" stroke="#000" stroke-width="2"/><path d="M24 8V3M8 16L4 12M40 16l4-4" stroke="#ffc400" stroke-width="3.4" stroke-linecap="square"/><path d="M19 24a6 6 0 0 1 4-5" fill="none" stroke="#ffb3ab" stroke-width="3"/>',
+  "🧠": '<path d="M17 8a8 8 0 0 0-8 9 8 8 0 0 0 3 14 8 8 0 0 0 12 5V13a8 8 0 0 0-7-5ZM31 8a8 8 0 0 1 8 9 8 8 0 0 1-3 14 8 8 0 0 1-12 5V13a8 8 0 0 1 7-5Z" fill="#c96f7b" stroke="#000" stroke-width="2.4"/><path d="M14 18c3-2 6 0 6 3M34 18c-3-2-6 0-6 3" fill="none" stroke="#7a2e38" stroke-width="2.4"/>',
+  "⚡": '<path d="M27 2 9 28h11l-4 18L36 18H24Z" fill="#ffc400" stroke="#000" stroke-width="2.5" stroke-linejoin="round"/>',
+  "🤖": '<rect x="10" y="14" width="28" height="22" fill="#8a8f98" stroke="#000" stroke-width="2.5"/><path d="M24 14V6M18 6h12" stroke="#ffc400" stroke-width="3.4"/><circle cx="18" cy="24" r="3" fill="#d92323"/><circle cx="30" cy="24" r="3" fill="#d92323"/><path d="M17 32h14" stroke="#000" stroke-width="3"/>',
+  "😂": '<circle cx="24" cy="24" r="16" fill="#ffc400" stroke="#000" stroke-width="2.5"/><path d="M13 20l7 4M35 20l-7 4" stroke="#000" stroke-width="3"/><path d="M14 31c6 6 14 6 20 0l-3 7H17Z" fill="#7a0e0e" stroke="#000" stroke-width="2"/>',
+  "🙏": '<path d="M24 4l7 20v18H17V24Z" fill="#f2ead8" stroke="#000" stroke-width="2.5"/><path d="M24 4v38M17 24l7-6 7 6" fill="none" stroke="#c79400" stroke-width="2.6"/>'
+};
+function avatarSvg(value) {
+  const inner = EMBLEM_PATHS[value] || EMBLEM_PATHS["💀"];
+  return `<svg viewBox="0 0 48 48" aria-hidden="true">${inner}</svg>`;
+}
+const ICON_RULES = '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M10 6h24l6 8v28H10Z" fill="none" stroke="#f2ead8" stroke-width="3.4"/><path d="M16 18h16M16 26h16M16 34h10" stroke="#ffc400" stroke-width="3.4"/></svg>';
+const ICON_SOUND_ON = '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M8 19h8l12-11v32L16 29H8Z" fill="#ffc400" stroke="#000" stroke-width="2.4"/><path d="M33 16a10 10 0 0 1 0 16M37 11a16 16 0 0 1 0 26" fill="none" stroke="#f2ead8" stroke-width="3.4"/></svg>';
+const ICON_SOUND_OFF = '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M8 19h8l12-11v32L16 29H8Z" fill="#5a5750" stroke="#000" stroke-width="2.4"/><path d="M33 17l10 14M43 17L33 31" stroke="#d92323" stroke-width="4"/></svg>';
+
 
 class AppController {
   constructor() {
@@ -65,7 +92,7 @@ class AppController {
     this.$("input-name").value = this.myName;
     this._renderAvatarPicker();
     this._updateMuteBtn();
-    this.$("total-cards-badge").textContent = `${MASTER_PROMPTS.length} PROMPTS • ${MASTER_RESPONSES.length} CARDS`;
+    this.$("btn-rules").innerHTML = ICON_RULES;
     this._refreshDeviceChips();
   }
 
@@ -74,10 +101,8 @@ class AppController {
     const chip = this.$("device-status-bar");
     if (!chip) return;
     chip.innerHTML = `
-      <span class="badge badge-dim">📶 IP: ${this._esc(info.ip)}</span>
-      <span class="badge ${info.btEnabled ? "badge-lime" : "badge-red"}">
-        🔵 BT: ${info.btEnabled ? this._esc(info.btName) : "OFF"}
-      </span>
+      <span class="badge badge-dim">IP ${this._esc(info.ip)}</span>
+      <span class="badge ${info.btEnabled ? "badge-lime" : "badge-red"}">BT ${info.btEnabled ? this._esc(info.btName) : "OFF"}</span>
     `;
   }
 
@@ -88,15 +113,19 @@ class AppController {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "avatar-btn" + (em === this.myAvatar ? " active" : "");
-      btn.textContent = em;
+      btn.innerHTML = avatarSvg(em);
+      btn.setAttribute("aria-label", "Avatar emblem");
       btn.addEventListener("click", () => {
         sound.playClick();
         this.myAvatar = em;
         localStorage.setItem("sh_avatar", em);
         this._renderAvatarPicker();
+        this.$("modal-avatar").classList.add("hidden");
       });
       container.appendChild(btn);
     });
+    const badge = this.$("btn-avatar");
+    if (badge) badge.innerHTML = avatarSvg(this.myAvatar);
   }
 
   _bindEvents() {
@@ -105,6 +134,9 @@ class AppController {
     this.$("btn-rules").addEventListener("click", () => { sound.playClick(); this.$("modal-rules").classList.remove("hidden"); });
     this.$("btn-close-rules").addEventListener("click", () => { sound.playClick(); this.$("modal-rules").classList.add("hidden"); });
     this.$("modal-rules").addEventListener("click", (e) => { if (e.target === this.$("modal-rules")) this.$("modal-rules").classList.add("hidden"); });
+    this.$("btn-avatar").addEventListener("click", () => { sound.playClick(); this.$("modal-avatar").classList.remove("hidden"); });
+    this.$("btn-close-avatar").addEventListener("click", () => { sound.playClick(); this.$("modal-avatar").classList.add("hidden"); });
+    this.$("modal-avatar").addEventListener("click", (e) => { if (e.target === this.$("modal-avatar")) this.$("modal-avatar").classList.add("hidden"); });
 
     // Landing
     this.$("btn-host-offline").addEventListener("click", () => this.handleHostOfflineRoom());
@@ -204,7 +236,7 @@ class AppController {
     emoteBar.innerHTML = "";
     EMOTES.forEach((em) => {
       const btn = document.createElement("button");
-      btn.type = "button"; btn.className = "emote-btn"; btn.textContent = em;
+      btn.type = "button"; btn.className = "emote-btn"; btn.innerHTML = avatarSvg(em);
       btn.addEventListener("click", () => this.handleSendEmote(em));
       emoteBar.appendChild(btn);
     });
@@ -218,6 +250,10 @@ class AppController {
   }
 
   handleHardwareBack() {
+    if (!this.$("modal-avatar").classList.contains("hidden")) {
+      this.$("modal-avatar").classList.add("hidden");
+      return true;
+    }
     if (!this.$("modal-rules").classList.contains("hidden")) {
       this.$("modal-rules").classList.add("hidden");
       return true;
@@ -247,7 +283,7 @@ class AppController {
     return false;
   }
 
-  _updateMuteBtn() { this.$("btn-mute").textContent = sound.muted ? "🔇" : "🔊"; }
+  _updateMuteBtn() { this.$("btn-mute").innerHTML = sound.muted ? ICON_SOUND_OFF : ICON_SOUND_ON; }
 
   _getValidatedName() {
     const raw = this.$("input-name").value.trim();
@@ -282,7 +318,7 @@ class AppController {
   // ==================== OFFLINE HOST / JOIN FLOWS ====================
 
   handleHostOfflineRoom() {
-    sound.playLockIn();
+    sound.playSlam(); fx.impactFlash("rgba(217,35,35,0.30)"); fx.shakeScreen(true);
     const name = this._getValidatedName();
     try {
       const info = this.net.startHost(`${name}'s Room`, name);
@@ -345,7 +381,7 @@ class AppController {
       card.className = "discovered-card";
       card.innerHTML = `
         <div class="dc-left">
-          <span class="dc-icon">📶</span>
+          <span class="dc-icon">HS</span>
           <div>
             <div class="dc-title">${this._esc(r.roomName || r.hostName)}</div>
             <div class="dc-sub">Host: ${this._esc(r.hostName)} • ${this._esc(r.ip)} • ${r.players || 1} player(s)</div>
@@ -389,7 +425,7 @@ class AppController {
       card.className = "discovered-card";
       card.innerHTML = `
         <div class="dc-left">
-          <span class="dc-icon">🔵</span>
+          <span class="dc-icon">BT</span>
           <div>
             <div class="dc-title">${this._esc(d.name || "Android Phone")}</div>
             <div class="dc-sub">${this._esc(d.address)} ${d.paired ? "• Paired" : "• Nearby"}</div>
@@ -494,7 +530,7 @@ class AppController {
       });
       this.showToast(`Connected via ${transport === "bluetooth" ? "Bluetooth" : "Hotspot"}!`, "success");
     } else if (this.role === "host") {
-      this.showToast(`Friend connected via ${transport === "bluetooth" ? "Bluetooth 🔵" : "Hotspot 📶"}!`, "info");
+      this.showToast(`Friend connected via ${transport === "bluetooth" ? "Bluetooth" : "Hotspot"}!`, "info");
     }
   }
 
@@ -523,7 +559,7 @@ class AppController {
         case "ADD_CUSTOM_RESPONSE": this.engine.addCustomResponse(data.card); break;
         case "ADD_CUSTOM_PROMPT": this.engine.addCustomPrompt(data.prompt); break;
         case "EMOTE": this._spawnFloatingEmote(data.emoji, data.senderName); this.net.broadcast(data, peerId); break;
-        case "CHAT": this.engine._pushLog(`💬 ${data.senderName}: ${String(data.text || "").slice(0, 140)}`); this.engine._notify(); break;
+        case "CHAT": this.engine._pushLog(`${data.senderName}: ${String(data.text || "").slice(0, 140)}`); this.engine._notify(); break;
       }
       return;
     }
@@ -649,7 +685,7 @@ class AppController {
     const p = res.stats.prompts, r = res.stats.responses;
     sound.playRevealPhase();
     this.showToast(
-      `📥 Prompts: +${p.added} added, ${p.skipped} duplicates skipped, ${p.invalid} invalid. ` +
+      `Prompts: +${p.added} added, ${p.skipped} duplicates skipped, ${p.invalid} invalid. ` +
       `Cards: +${r.added} added, ${r.skipped} duplicates skipped, ${r.invalid} invalid.`,
       "success"
     );
@@ -676,8 +712,8 @@ class AppController {
     const copied = await this._copyText(json);
     this.showToast(
       downloaded
-        ? `📤 Exported ${prompts.length} prompts & ${responses.length} cards${copied ? " (also copied to clipboard)" : ""}.`
-        : copied ? "📤 Cards JSON copied to clipboard." : "Export failed on this device.",
+        ? `Exported ${prompts.length} prompts & ${responses.length} cards${copied ? " (also copied to clipboard)" : ""}.`
+        : copied ? "Cards JSON copied to clipboard." : "Export failed on this device.",
       downloaded || copied ? "success" : "error"
     );
   }
@@ -706,7 +742,7 @@ ${prompts.map((x) => "- " + x.text).join("\n")}
 EXISTING RESPONSE CARDS (do not repeat):
 ${responses.map((x) => "- " + x.text).join("\n")}`;
     const ok = await this._copyText(prompt);
-    this.showToast(ok ? "🤖 AI prompt copied! Paste it into any AI, save its JSON reply as a file, then Import cards." : "Copy failed on this device.", ok ? "success" : "error");
+    this.showToast(ok ? "AI prompt copied! Paste it into any AI, save its JSON reply as a file, then Import cards." : "Copy failed on this device.", ok ? "success" : "error");
   }
 
   handleClearImported() {
@@ -717,7 +753,7 @@ ${responses.map((x) => "- " + x.text).join("\n")}`;
     if (!confirm(`Delete all ${total} imported cards from this phone? Built-in and custom cards stay.`)) return;
     sound.playClick();
     this.engine.clearImported();
-    this.showToast("🗑 Imported cards cleared.", "success");
+    this.showToast("Imported cards cleared.", "success");
   }
 
   handleLocalReveal() {
@@ -790,7 +826,7 @@ ${responses.map((x) => "- " + x.text).join("\n")}`;
     input.value = "";
     sound.playClick();
     if (this.role === "host" || this.role === "local") {
-      this.engine._pushLog(`💬 ${this.myName}: ${text.slice(0, 140)}`);
+      this.engine._pushLog(`${this.myName}: ${text.slice(0, 140)}`);
       this.engine._notify();
     } else if (this.role === "guest") {
       this.net.sendToHost({ type: "CHAT", senderName: this.myName, text });
@@ -802,7 +838,7 @@ ${responses.map((x) => "- " + x.text).join("\n")}`;
     const el = document.createElement("div");
     el.className = "floating-emote";
     el.style.left = `${14 + Math.random() * 72}%`;
-    el.innerHTML = `<span class="fe-icon">${emoji}</span><span class="fe-name">${this._esc(senderName)}</span>`;
+    el.innerHTML = `<span class="fe-icon">${avatarSvg(emoji)}</span><span class="fe-name">${this._esc(senderName)}</span>`;
     layer.appendChild(el);
     setTimeout(() => el.remove(), 2200);
   }
@@ -817,13 +853,13 @@ ${responses.map((x) => "- " + x.text).join("\n")}`;
       this.selectedCardId = null;
       if (state.phase === "voting") {
         sound.playRevealPhase();
-        fx.shakeScreen();
+        fx.shakeScreen(true); fx.impactFlash();
       } else if (state.phase === "results") {
         sound.playRoundWin();
-        fx.confettiStorm(65);
+        fx.confettiStorm(65); fx.impactFlash("rgba(255,196,0,0.26)");
       } else if (state.phase === "gameover") {
         sound.playVictory();
-        fx.confettiStorm(140);
+        fx.confettiStorm(140); fx.shakeScreen(true); fx.impactFlash("rgba(255,196,0,0.32)");
       }
     }
 
@@ -850,7 +886,7 @@ ${responses.map((x) => "- " + x.text).join("\n")}`;
     state.players.forEach((p) => {
       const row = document.createElement("div");
       row.className = "lobby-player-item";
-      row.innerHTML = `<div class="lp-left"><span class="lp-avatar">${p.avatar}</span><span class="lp-name">${this._esc(p.name)}</span>${p.isHost ? '<span class="badge badge-yellow">HOST</span>' : ""}${p.id === this.myId && state.mode !== "local" ? '<span class="badge badge-dim">YOU</span>' : ""}</div>`;
+      row.innerHTML = `<div class="lp-left"><span class="lp-avatar">${avatarSvg(p.avatar)}</span><span class="lp-name">${this._esc(p.name)}</span>${p.isHost ? '<span class="badge badge-yellow">HOST</span>' : ""}${p.id === this.myId && state.mode !== "local" ? '<span class="badge badge-dim">YOU</span>' : ""}</div>`;
       if (isHostOrLocal && !p.isHost) {
         const kick = document.createElement("button");
         kick.className = "btn-icon-danger"; kick.textContent = "✕";
@@ -902,7 +938,7 @@ ${responses.map((x) => "- " + x.text).join("\n")}`;
     (state.customPrompts || []).forEach((p) => {
       const pill = document.createElement("div");
       pill.className = "custom-card-pill";
-      pill.innerHTML = `<span>📝 ${this._esc(p.text)}</span>`;
+      pill.innerHTML = `<span>${this._esc(p.text)}</span>`;
       if (isHostOrLocal) {
         const rm = document.createElement("button"); rm.textContent = "✕"; rm.className = "btn-icon-danger";
         rm.addEventListener("click", () => this.engine.removeCustomPrompt(p.id));
@@ -926,7 +962,7 @@ ${responses.map((x) => "- " + x.text).join("\n")}`;
     const waitMsg = this.$("guest-wait-msg");
     if (isHostOrLocal) {
       startBtn.classList.remove("hidden"); waitMsg.classList.add("hidden");
-      startBtn.textContent = `START GAME (${state.players.length} PLAYERS • ${state.settings.handSize} CARDS) 🔥`;
+      startBtn.textContent = `START GAME (${state.players.length} PLAYERS - ${state.settings.handSize} CARDS)`;
     } else {
       startBtn.classList.add("hidden"); waitMsg.classList.remove("hidden");
     }
@@ -944,13 +980,13 @@ ${responses.map((x) => "- " + x.text).join("\n")}`;
     strip.innerHTML = "";
     state.players.forEach((p) => {
       let statusIcon = "";
-      if (state.phase === "picking") statusIcon = p.hasSubmitted ? "✅" : "⏳";
-      else if (state.phase === "voting") statusIcon = p.hasVoted ? "🗳️" : "🤔";
-      else if (state.phase === "results") statusIcon = state.roundWinners.includes(p.id) ? "🏆" : "";
+      if (state.phase === "picking") statusIcon = p.hasSubmitted ? "LOCKED" : "...";
+      else if (state.phase === "voting") statusIcon = p.hasVoted ? "VOTED" : "...";
+      else if (state.phase === "results") statusIcon = state.roundWinners.includes(p.id) ? "WINNER" : "";
 
       const chip = document.createElement("div");
       chip.className = `player-chip ${p.id === state.viewerId ? "is-me" : ""} ${state.roundWinners.includes(p.id) && state.phase === "results" ? "is-winner" : ""} ${!p.connected ? "is-offline" : ""}`;
-      chip.innerHTML = `<span class="pc-avatar">${p.avatar}</span><div class="pc-meta"><div class="pc-name">${this._esc(p.name)}</div><div class="pc-score"><b>${p.score} pts</b> ${statusIcon}</div></div>`;
+      chip.innerHTML = `<span class="pc-avatar">${avatarSvg(p.avatar)}</span><div class="pc-meta"><div class="pc-name">${this._esc(p.name)}</div><div class="pc-score"><b>${p.score} pts</b> ${statusIcon}</div></div>`;
       strip.appendChild(chip);
     });
 
@@ -972,7 +1008,7 @@ ${responses.map((x) => "- " + x.text).join("\n")}`;
 
     this.$("local-curtain").classList.toggle("hidden", !needsLocalCurtain);
     if (needsLocalCurtain && viewer) {
-      this.$("local-curtain-title").textContent = `Pass phone to ${viewer.avatar} ${viewer.name}`;
+      this.$("local-curtain-title").textContent = `Pass phone to ${viewer.name}`;
       this.$("local-curtain-sub").textContent = state.phase === "picking"
         ? "Tap below to secretly view your hand."
         : "Tap below to secretly vote for the worst card.";
@@ -987,33 +1023,33 @@ ${responses.map((x) => "- " + x.text).join("\n")}`;
     const forceBtn = this.$("btn-host-force");
     const showForce = this.role === "host" && ((state.phase === "picking" && state.submissions.length > 0) || state.phase === "voting");
     forceBtn.classList.toggle("hidden", !showForce);
-    if (showForce) forceBtn.textContent = state.phase === "picking" ? "⚡ Reveal" : "⚡ Tally";
+    if (showForce) forceBtn.textContent = state.phase === "picking" ? "REVEAL" : "TALLY";
 
     const banner = this.$("phase-banner");
     banner.className = "turn-banner";
     if (state.phase === "picking") {
       if (viewer?.hasSubmitted) {
         banner.classList.add("banner-watch");
-        banner.innerHTML = "✅ <b>Locked in!</b> Waiting for the squad...";
+        banner.innerHTML = "<b>LOCKED IN.</b> Waiting for the squad...";
       } else {
         banner.classList.add("banner-your-turn");
-        banner.innerHTML = `⚡ <b>PICK YOUR WORST CARD!</b> Tap a card to preview, then lock it in.`;
+        banner.innerHTML = `<b>PICK YOUR WORST CARD.</b> Tap a card to preview, then lock it in.`;
       }
     } else if (state.phase === "voting") {
       if (state.myVoteSubId) {
         banner.classList.add("banner-watch");
-        banner.innerHTML = "🗳️ <b>Vote locked!</b> Waiting for remaining votes...";
+        banner.innerHTML = "<b>VOTE LOCKED.</b> Waiting for remaining votes...";
       } else {
         banner.classList.add("banner-steal");
-        banner.innerHTML = `🗳️ <b>VOTE FOR THE ABSOLUTE WORST!</b>`;
+        banner.innerHTML = `<b>VOTE FOR THE ABSOLUTE WORST.</b>`;
       }
     } else if (state.phase === "results") {
       banner.classList.add("banner-success");
       const winnerNames = state.roundWinners.map((id) => {
         const p = state.players.find((x) => x.id === id);
-        return p ? `${p.avatar} ${this._esc(p.name)}` : "";
+        return p ? this._esc(p.name) : "";
       }).filter(Boolean).join(" & ");
-      banner.innerHTML = winnerNames ? `🏆 <b>${winnerNames} WINS ROUND ${state.roundNumber}!</b> (+1 PT)` : "🤷 <b>No votes cast!</b>";
+      banner.innerHTML = winnerNames ? `<b>${winnerNames} WINS ROUND ${state.roundNumber}.</b> (+1 PT)` : "<b>No votes cast.</b>";
     }
 
     if (showPicking) this._renderPickingHand(state, viewer);
@@ -1037,7 +1073,7 @@ ${responses.map((x) => "- " + x.text).join("\n")}`;
     const fillHtml = previewCard
       ? `<span class="prompt-fill filled">${previewCard.emoji || ""} ${this._esc(previewCard.text)}</span>`
       : `<span class="prompt-fill empty">_____________</span>`;
-    el.innerHTML = `<div class="pc-top"><span class="mc-pack">${packInfo.emoji} ${packInfo.name.toUpperCase()}</span><span class="badge badge-yellow">FILL THE BLANK</span></div><h2 class="prompt-text">${safeText.replace("_____", fillHtml)}</h2>`;
+    el.innerHTML = `<div class="pc-top"><span class="mc-pack">${packInfo.name.toUpperCase()}</span><span class="badge badge-yellow">FILL THE BLANK</span></div><h2 class="prompt-text">${safeText.replace("_____", fillHtml)}</h2>`;
   }
 
   _renderPickingHand(state, viewer) {
@@ -1057,11 +1093,11 @@ ${responses.map((x) => "- " + x.text).join("\n")}`;
 
     const rerollBtn = this.$("btn-reroll-hand");
     rerollBtn.disabled = state.myRerollsLeft <= 0;
-    rerollBtn.textContent = state.myRerollsLeft > 0 ? `🔄 Dump (${state.myRerollsLeft})` : "🔄 Used";
+    rerollBtn.textContent = state.myRerollsLeft > 0 ? `DUMP (${state.myRerollsLeft})` : "USED";
 
     const lockBtn = this.$("btn-lock-card");
     lockBtn.disabled = !this.selectedCardId;
-    lockBtn.textContent = this.selectedCardId ? "LOCK IN CARD 🔥" : "TAP A CARD";
+    lockBtn.textContent = this.selectedCardId ? "LOCK IN CARD" : "TAP A CARD";
 
     const grid = this.$("hand-grid");
     grid.innerHTML = "";
@@ -1071,7 +1107,7 @@ ${responses.map((x) => "- " + x.text).join("\n")}`;
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = `hand-card ${isSelected ? "selected" : ""}`;
-      btn.innerHTML = `<div class="hc-top"><span class="hc-emoji">${card.emoji || "💩"}</span><span class="hc-pack">${packInfo.name}</span></div><div class="hc-text">${this._esc(card.text)}</div><div class="hc-foot">${isSelected ? "✅ SELECTED" : "Tap to preview"}</div>`;
+      btn.innerHTML = `<div class="hc-top"><span class="hc-emoji">${card.emoji || "💩"}</span><span class="hc-pack">${packInfo.name}</span></div><div class="hc-text">${this._esc(card.text)}</div><div class="hc-foot">${isSelected ? "SELECTED" : "Tap to preview"}</div>`;
       btn.addEventListener("click", () => this.handleSelectHandCard(card.id));
       grid.appendChild(btn);
     });
@@ -1096,15 +1132,15 @@ ${responses.map((x) => "- " + x.text).join("\n")}`;
       cardEl.className = `sub-card ${isMyVote ? "voted-by-me" : ""} ${isResults && sub.isWinner ? "sub-winner" : ""} ${sub.isMine && isVoting ? "sub-mine" : ""}`;
 
       const topBadge = isResults
-        ? `<span class="sub-author">${sub.authorAvatar} <b>${this._esc(sub.authorName)}</b></span><span class="badge ${sub.isWinner ? "badge-yellow" : "badge-dim"}">${sub.voteCount} vote${sub.voteCount === 1 ? "" : "s"}</span>`
+        ? `<span class="sub-author">${avatarSvg(sub.authorAvatar)} <b>${this._esc(sub.authorName)}</b></span><span class="badge ${sub.isWinner ? "badge-yellow" : "badge-dim"}">${sub.voteCount} vote${sub.voteCount === 1 ? "" : "s"}</span>`
         : `<span class="badge badge-dim">CARD #${idx + 1}</span>${sub.isMine ? '<span class="badge badge-yellow">YOURS</span>' : '<span class="badge badge-dim">ANONYMOUS</span>'}`;
 
       let footerHtml = "";
       if (isResults) {
         const voterChips = sub.votes.length
-          ? sub.votes.map((v) => `<span class="voter-chip">${v.avatar} ${this._esc(v.name)}</span>`).join("")
+          ? sub.votes.map((v) => `<span class="voter-chip">${avatarSvg(v.avatar)} ${this._esc(v.name)}</span>`).join("")
           : `<span class="no-votes">No votes</span>`;
-        footerHtml = `${sub.isWinner ? '<div class="winner-ribbon">🏆 WORST MISERY (+1 PT)</div>' : ""}<div class="voters-row">${voterChips}</div>`;
+        footerHtml = `${sub.isWinner ? '<div class="winner-ribbon">WORST MISERY (+1 PT)</div>' : ""}<div class="voters-row">${voterChips}</div>`;
       }
 
       cardEl.innerHTML = `<div class="sub-top">${topBadge}</div><div class="sub-emoji">${sub.card.emoji || "💩"}</div><div class="sub-text">${this._esc(sub.card.text)}</div>${footerHtml}`;
@@ -1113,9 +1149,9 @@ ${responses.map((x) => "- " + x.text).join("\n")}`;
         const voteBtn = document.createElement("button");
         voteBtn.type = "button";
         voteBtn.className = isMyVote ? "btn-primary btn-full btn-sm" : "btn-secondary btn-full btn-sm";
-        if (blockedSelf) { voteBtn.disabled = true; voteBtn.textContent = "🚫 Your Own Card"; }
-        else if (state.myVoteSubId) { voteBtn.disabled = true; voteBtn.textContent = isMyVote ? "✅ YOUR VOTE" : "Locked"; }
-        else { voteBtn.textContent = "VOTE AS WORST 💀"; voteBtn.addEventListener("click", () => this.handleVoteSubmission(sub.subId)); }
+        if (blockedSelf) { voteBtn.disabled = true; voteBtn.textContent = "YOUR OWN CARD"; }
+        else if (state.myVoteSubId) { voteBtn.disabled = true; voteBtn.textContent = isMyVote ? "YOUR VOTE" : "Locked"; }
+        else { voteBtn.textContent = "VOTE AS WORST"; voteBtn.addEventListener("click", () => this.handleVoteSubmission(sub.subId)); }
         cardEl.appendChild(voteBtn);
       }
 
@@ -1127,7 +1163,7 @@ ${responses.map((x) => "- " + x.text).join("\n")}`;
     nextBtn.classList.toggle("hidden", !isResults);
     nextBtnTop.classList.toggle("hidden", !isResults);
     if (isResults) {
-      const label = state.winnerIds && state.winnerIds.length > 0 ? "VIEW FINAL PODIUM 🏆" : `START ROUND ${state.roundNumber + 1} →`;
+      const label = state.winnerIds && state.winnerIds.length > 0 ? "VIEW FINAL PODIUM" : `START ROUND ${state.roundNumber + 1}`;
       nextBtn.textContent = label;
       nextBtnTop.textContent = label;
     }
@@ -1140,7 +1176,7 @@ ${responses.map((x) => "- " + x.text).join("\n")}`;
     el.classList.remove("hidden");
     const tick = () => {
       const rem = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
-      el.textContent = `⏱ ${rem}s`;
+      el.textContent = `${rem}s`;
       el.classList.toggle("urgent", rem <= 10);
       if (rem > 0 && (this.viewState?.phase === "picking" || this.viewState?.phase === "voting")) this.timerRAF = requestAnimationFrame(tick);
     };
@@ -1150,7 +1186,7 @@ ${responses.map((x) => "- " + x.text).join("\n")}`;
   _renderGameOver(state) {
     const winners = state.players.filter((p) => state.winnerIds.includes(p.id));
     const lead = winners[0] || state.players[0];
-    this.$("winner-avatar").textContent = lead?.avatar || "🏆";
+    this.$("winner-avatar").innerHTML = avatarSvg(lead?.avatar || "💀");
     this.$("winner-name").textContent = winners.length > 1
       ? `${winners.map((w) => w.name).join(" & ")} Tie!`
       : `${lead?.name || "Someone"} Wins!`;
@@ -1162,7 +1198,7 @@ ${responses.map((x) => "- " + x.text).join("\n")}`;
     sorted.forEach((p, idx) => {
       const row = document.createElement("div");
       row.className = `lb-row ${idx === 0 ? "lb-first" : ""}`;
-      row.innerHTML = `<div class="lb-rank">#${idx + 1}</div><div class="lb-player">${p.avatar} <b>${this._esc(p.name)}</b></div><div class="lb-stats"><span>🏆 ${p.score} pts</span><span>🗳️ ${p.totalVotes}</span></div>`;
+      row.innerHTML = `<div class="lb-rank">#${idx + 1}</div><div class="lb-player">${avatarSvg(p.avatar)} <b>${this._esc(p.name)}</b></div><div class="lb-stats"><span>${p.score} PTS</span><span>${p.totalVotes} VOTES</span></div>`;
       board.appendChild(row);
     });
 
