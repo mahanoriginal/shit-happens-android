@@ -34,6 +34,21 @@ function avatarSvg(value) {
   const inner = EMBLEM_PATHS[value] || EMBLEM_PATHS["💀"];
   return `<svg viewBox="0 0 48 48" aria-hidden="true">${inner}</svg>`;
 }
+// Purely presentational deterministic Misery Index (12–100) for physical card badges.
+// Does not modify cards.js or GameEngine scoring logic.
+function getCardMiseryMeta(card) {
+  const seed = String((card && (card.id || card.text)) || "x");
+  let h = 2166136261;
+  for (let i = 0; i < seed.length; i++) {
+    h ^= seed.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  const packBias = { core: 18, social: 28, modern: 34, romance: 44, biohazard: 52, custom: 40 };
+  const base = packBias[card && card.pack] ?? 30;
+  const score = Math.min(100, Math.max(12, base + (Math.abs(h) % (101 - base))));
+  const tier = score >= 85 ? "lethal" : score >= 65 ? "cursed" : score >= 45 ? "brutal" : "mild";
+  return { score, tier };
+}
 const ICON_RULES = '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M10 6h24l6 8v28H10Z" fill="none" stroke="#f2ead8" stroke-width="3.4"/><path d="M16 18h16M16 26h16M16 34h10" stroke="#ffc400" stroke-width="3.4"/></svg>';
 const ICON_SOUND_ON = '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M8 19h8l12-11v32L16 29H8Z" fill="#ffc400" stroke="#000" stroke-width="2.4"/><path d="M33 16a10 10 0 0 1 0 16M37 11a16 16 0 0 1 0 26" fill="none" stroke="#f2ead8" stroke-width="3.4"/></svg>';
 const ICON_SOUND_OFF = '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M8 19h8l12-11v32L16 29H8Z" fill="#5a5750" stroke="#000" stroke-width="2.4"/><path d="M33 17l10 14M43 17L33 31" stroke="#d92323" stroke-width="4"/></svg>';
@@ -49,6 +64,8 @@ class AppController {
     this.selectedCardId = null;
     this.prevPhaseKey = null;
     this.timerRAF = null;
+    this._lastTimerTickSec = null;
+    this._tapGuardUntil = 0;
     this.localRevealedPlayerId = null;
     this.hostInfo = null; // { ip, port, btActive, btName }
 
@@ -300,6 +317,7 @@ class AppController {
   }
 
   showToast(message, type = "info") {
+    if (type === "error") sound.playFail();
     const container = this.$("toast-container");
     const toast = document.createElement("div");
     toast.className = `toast toast-${type}`;
@@ -613,7 +631,7 @@ class AppController {
     this.localRevealedPlayerId = null;
     const res = this.engine.startGame();
     if (!res.ok) this.showToast(res.error, "error");
-    else { sound.playRevealPhase(); fx.burstSparks(); }
+    else { sound.playCardDeal(); fx.burstSparks(); }
   }
 
   handleAddCustomResponse() {
@@ -756,19 +774,27 @@ ${responses.map((x) => "- " + x.text).join("\n")}`;
     this.showToast("Imported cards cleared.", "success");
   }
 
+  _isTapGuarded(ms = 220) {
+    const now = performance.now();
+    if (now < this._tapGuardUntil) return true;
+    this._tapGuardUntil = now + ms;
+    return false;
+  }
+
   handleLocalReveal() {
-    sound.playClick();
+    if (this._isTapGuarded(160)) return;
+    sound.playCardDeal();
     if (this.viewState) { this.localRevealedPlayerId = this.viewState.viewerId; this._renderGame(this.viewState); }
   }
 
   handleSelectHandCard(cardId) {
-    sound.playClick();
+    sound.playCardFlick();
     this.selectedCardId = this.selectedCardId === cardId ? null : cardId;
     this._renderGame(this.viewState);
   }
 
   handleLockInCard() {
-    if (!this.selectedCardId || !this.viewState) return;
+    if (!this.selectedCardId || !this.viewState || this._isTapGuarded(240)) return;
     sound.playLockIn();
     fx.burstSparks(window.innerWidth / 2, window.innerHeight * 0.5, 22);
     const cardId = this.selectedCardId;
@@ -779,8 +805,8 @@ ${responses.map((x) => "- " + x.text).join("\n")}`;
   }
 
   handleRerollHand() {
-    if (!this.viewState || this.viewState.myRerollsLeft <= 0) return;
-    sound.playRevealPhase();
+    if (!this.viewState || this.viewState.myRerollsLeft <= 0 || this._isTapGuarded(280)) return;
+    sound.playHandDump();
     this.selectedCardId = null;
     if (this.role === "local") this.engine.rerollHand(this.viewState.viewerId);
     else if (this.role === "host") this.engine.rerollHand(this.myId);
@@ -788,7 +814,7 @@ ${responses.map((x) => "- " + x.text).join("\n")}`;
   }
 
   handleVoteSubmission(subId) {
-    if (!this.viewState || this.viewState.phase !== "voting") return;
+    if (!this.viewState || this.viewState.phase !== "voting" || this._isTapGuarded(240)) return;
     sound.playVote();
     fx.burstSparks(window.innerWidth / 2, window.innerHeight * 0.45, 18);
     if (this.role === "local") { this.localRevealedPlayerId = null; this.engine.submitVote(this.viewState.viewerId, subId); }
@@ -797,14 +823,15 @@ ${responses.map((x) => "- " + x.text).join("\n")}`;
   }
 
   handleHostForceAdvance() {
-    if (this.role !== "host" && this.role !== "local") return;
+    if ((this.role !== "host" && this.role !== "local") || this._isTapGuarded(260)) return;
     sound.playClick();
     if (this.engine.state.phase === "picking") this.engine.forceFinishPicking();
     else if (this.engine.state.phase === "voting") this.engine.forceFinishVoting();
   }
 
   handleNextRound() {
-    sound.playRevealPhase();
+    if (this._isTapGuarded(280)) return;
+    sound.playCardDeal();
     this.selectedCardId = null; this.localRevealedPlayerId = null;
     if (this.role === "host" || this.role === "local") this.engine.advanceAfterResults();
     else if (this.role === "guest") this.net.sendToHost({ type: "NEXT_ROUND", playerId: this.myId });
@@ -855,8 +882,13 @@ ${responses.map((x) => "- " + x.text).join("\n")}`;
         sound.playRevealPhase();
         fx.shakeScreen(true); fx.impactFlash();
       } else if (state.phase === "results") {
-        sound.playRoundWin();
-        fx.confettiStorm(65); fx.impactFlash("rgba(255,196,0,0.26)");
+        if (state.roundWinners && state.roundWinners.length > 0) {
+          sound.playRoundWin();
+          fx.confettiStorm(65); fx.impactFlash("rgba(255,208,0,0.26)");
+        } else {
+          sound.playFail();
+          fx.shakeScreen(false);
+        }
       } else if (state.phase === "gameover") {
         sound.playVictory();
         fx.confettiStorm(140); fx.shakeScreen(true); fx.impactFlash("rgba(255,196,0,0.32)");
@@ -1085,9 +1117,12 @@ ${responses.map((x) => "- " + x.text).join("\n")}`;
 
     if (hasSubmitted) {
       const card = state.mySubmittedCard;
-      this.$("locked-card-preview").innerHTML = card
-        ? `<div class="locked-emoji">${card.emoji || "💩"}</div><div class="locked-text">${this._esc(card.text)}</div>`
-        : "";
+      if (card) {
+        const mi = getCardMiseryMeta(card);
+        this.$("locked-card-preview").innerHTML = `<div class="hc-top" style="margin-bottom:8px;"><span class="hc-pack">LOCKED DISASTER</span><span class="mi-badge mi-${mi.tier}">MI <b>${mi.score}</b></span></div><div class="locked-emoji">${card.emoji || "💩"}</div><div class="locked-text">${this._esc(card.text)}</div>`;
+      } else {
+        this.$("locked-card-preview").innerHTML = "";
+      }
       return;
     }
 
@@ -1103,11 +1138,12 @@ ${responses.map((x) => "- " + x.text).join("\n")}`;
     grid.innerHTML = "";
     state.myHand.forEach((card) => {
       const packInfo = PACK_META[card.pack] || { name: "Custom", emoji: "🃏" };
+      const mi = getCardMiseryMeta(card);
       const isSelected = card.id === this.selectedCardId;
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = `hand-card ${isSelected ? "selected" : ""}`;
-      btn.innerHTML = `<div class="hc-top"><span class="hc-emoji">${card.emoji || "💩"}</span><span class="hc-pack">${packInfo.name}</span></div><div class="hc-text">${this._esc(card.text)}</div><div class="hc-foot">${isSelected ? "SELECTED" : "Tap to preview"}</div>`;
+      btn.className = `hand-card tier-${mi.tier} ${isSelected ? "selected" : ""}`;
+      btn.innerHTML = `<div class="hc-top"><span class="hc-pack">${packInfo.name}</span><span class="mi-badge mi-${mi.tier}" title="Misery Index">MI <b>${mi.score}</b></span></div><div class="hc-body"><span class="hc-emoji" aria-hidden="true">${card.emoji || "💩"}</span><div class="hc-text">${this._esc(card.text)}</div></div><div class="hc-foot"><span>${isSelected ? "READY TO SLAM" : "TAP TO PREVIEW"}</span><span class="hc-corner-dot" aria-hidden="true"></span></div>`;
       btn.addEventListener("click", () => this.handleSelectHandCard(card.id));
       grid.appendChild(btn);
     });
@@ -1131,9 +1167,11 @@ ${responses.map((x) => "- " + x.text).join("\n")}`;
       const cardEl = document.createElement("div");
       cardEl.className = `sub-card ${isMyVote ? "voted-by-me" : ""} ${isResults && sub.isWinner ? "sub-winner" : ""} ${sub.isMine && isVoting ? "sub-mine" : ""}`;
 
+      const mi = getCardMiseryMeta(sub.card);
+      const miTag = `<span class="mi-badge mi-${mi.tier}" title="Misery Index">MI <b>${mi.score}</b></span>`;
       const topBadge = isResults
-        ? `<span class="sub-author">${avatarSvg(sub.authorAvatar)} <b>${this._esc(sub.authorName)}</b></span><span class="badge ${sub.isWinner ? "badge-yellow" : "badge-dim"}">${sub.voteCount} vote${sub.voteCount === 1 ? "" : "s"}</span>`
-        : `<span class="badge badge-dim">CARD #${idx + 1}</span>${sub.isMine ? '<span class="badge badge-yellow">YOURS</span>' : '<span class="badge badge-dim">ANONYMOUS</span>'}`;
+        ? `<span class="sub-author">${avatarSvg(sub.authorAvatar)} <b>${this._esc(sub.authorName)}</b></span><span class="sub-top-right">${miTag}<span class="badge ${sub.isWinner ? "badge-yellow" : "badge-dim"}">${sub.voteCount} vote${sub.voteCount === 1 ? "" : "s"}</span></span>`
+        : `<span class="badge badge-dim">CARD #${idx + 1}</span><span class="sub-top-right">${miTag}${sub.isMine ? '<span class="badge badge-yellow">YOURS</span>' : '<span class="badge badge-dim">ANONYMOUS</span>'}</span>`;
 
       let footerHtml = "";
       if (isResults) {
@@ -1172,12 +1210,20 @@ ${responses.map((x) => "- " + x.text).join("\n")}`;
   _updateTimerDisplay(endsAt, active) {
     const el = this.$("game-timer");
     if (this.timerRAF) cancelAnimationFrame(this.timerRAF);
-    if (!active || !endsAt) { el.classList.add("hidden"); return; }
+    if (!active || !endsAt) {
+      this._lastTimerTickSec = null;
+      el.classList.add("hidden");
+      return;
+    }
     el.classList.remove("hidden");
     const tick = () => {
       const rem = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
       el.textContent = `${rem}s`;
       el.classList.toggle("urgent", rem <= 10);
+      if (rem <= 5 && rem > 0 && this._lastTimerTickSec !== rem) {
+        this._lastTimerTickSec = rem;
+        sound.playTimerTick();
+      }
       if (rem > 0 && (this.viewState?.phase === "picking" || this.viewState?.phase === "voting")) this.timerRAF = requestAnimationFrame(tick);
     };
     tick();

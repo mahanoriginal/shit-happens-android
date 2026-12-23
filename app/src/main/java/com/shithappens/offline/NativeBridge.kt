@@ -6,13 +6,15 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.webkit.JavascriptInterface
+import com.shithappens.offline.audio.NativeSoundEngine
 import com.shithappens.offline.network.HotspotTransport
 import com.shithappens.offline.network.RoomHub
 import org.json.JSONObject
 
 class NativeBridge(
     private val activity: MainActivity,
-    private val hub: RoomHub
+    private val hub: RoomHub,
+    private val soundEngine: NativeSoundEngine
 ) {
     @JavascriptInterface
     fun getDeviceInfo(): String {
@@ -111,6 +113,16 @@ class NativeBridge(
     }
 
     @JavascriptInterface
+    fun playSound(name: String, volume: Float, rateJitter: Boolean): Boolean {
+        return soundEngine.play(name, volume, rateJitter)
+    }
+
+    @JavascriptInterface
+    fun setMuted(muted: Boolean) {
+        soundEngine.isMuted = muted
+    }
+
+    @JavascriptInterface
     fun haptic(style: String) {
         try {
             val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -125,17 +137,35 @@ class NativeBridge(
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val effect = when (style) {
-                    "light" -> VibrationEffect.createOneShot(18, 90)
-                    "medium" -> VibrationEffect.createOneShot(36, 165)
-                    "heavy" -> VibrationEffect.createOneShot(65, 240)
-                    "success" -> VibrationEffect.createWaveform(longArrayOf(0, 35, 50, 55), intArrayOf(0, 140, 0, 220), -1)
-                    "victory" -> VibrationEffect.createWaveform(longArrayOf(0, 45, 55, 45, 55, 110), intArrayOf(0, 160, 0, 200, 0, 255), -1)
-                    else -> VibrationEffect.createOneShot(20, 110)
+                    "tick" -> VibrationEffect.createOneShot(10, 65)
+                    "light", "select" -> VibrationEffect.createOneShot(18, 105)
+                    "medium" -> VibrationEffect.createOneShot(32, 165)
+                    "heavy", "slam" -> VibrationEffect.createWaveform(
+                        longArrayOf(0, 22, 18, 48),
+                        intArrayOf(0, 160, 0, 245),
+                        -1
+                    )
+                    "fail" -> VibrationEffect.createWaveform(
+                        longArrayOf(0, 52, 62, 72),
+                        intArrayOf(0, 205, 0, 240),
+                        -1
+                    )
+                    "success" -> VibrationEffect.createWaveform(
+                        longArrayOf(0, 30, 45, 55),
+                        intArrayOf(0, 145, 0, 230),
+                        -1
+                    )
+                    "victory" -> VibrationEffect.createWaveform(
+                        longArrayOf(0, 40, 45, 40, 45, 110),
+                        intArrayOf(0, 170, 0, 210, 0, 255),
+                        -1
+                    )
+                    else -> VibrationEffect.createOneShot(18, 110)
                 }
                 vibrator.vibrate(effect)
             } else {
                 @Suppress("DEPRECATION")
-                vibrator.vibrate(30)
+                vibrator.vibrate(28)
             }
         } catch (_: Exception) {}
     }

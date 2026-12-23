@@ -6,11 +6,11 @@ import android.bluetooth.BluetoothAdapter
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.ViewGroup
-import android.net.Uri
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -23,6 +23,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.webkit.WebViewAssetLoader
+import com.shithappens.offline.audio.NativeSoundEngine
 import com.shithappens.offline.network.RoomHub
 import org.json.JSONObject
 
@@ -30,6 +31,7 @@ class MainActivity : AppCompatActivity(), RoomHub.Callback {
 
     private lateinit var webView: WebView
     private lateinit var roomHub: RoomHub
+    private lateinit var soundEngine: NativeSoundEngine
     private lateinit var nativeBridge: NativeBridge
     private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
 
@@ -58,7 +60,8 @@ class MainActivity : AppCompatActivity(), RoomHub.Callback {
         super.onCreate(savedInstanceState)
 
         roomHub = RoomHub(applicationContext, this)
-        nativeBridge = NativeBridge(this, roomHub)
+        soundEngine = NativeSoundEngine(applicationContext)
+        nativeBridge = NativeBridge(this, roomHub, soundEngine)
 
         val assetLoader = WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
@@ -69,7 +72,7 @@ class MainActivity : AppCompatActivity(), RoomHub.Callback {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
-            setBackgroundColor(Color.parseColor("#0B0C10"))
+            setBackgroundColor(Color.parseColor("#09090D"))
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.databaseEnabled = true
@@ -199,7 +202,31 @@ class MainActivity : AppCompatActivity(), RoomHub.Callback {
         }
     }
 
+    override fun onPause() {
+        if (::soundEngine.isInitialized) soundEngine.onPause()
+        if (::webView.isInitialized) {
+            webView.evaluateJavascript("window.__onAppLifecycle && window.__onAppLifecycle('pause');", null)
+            webView.onPause()
+        }
+        super.onPause()
+    }
+
+    override fun onStop() {
+        if (::soundEngine.isInitialized) soundEngine.onPause()
+        super.onStop()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::soundEngine.isInitialized) soundEngine.onResume()
+        if (::webView.isInitialized) {
+            webView.onResume()
+            webView.evaluateJavascript("window.__onAppLifecycle && window.__onAppLifecycle('resume');", null)
+        }
+    }
+
     override fun onDestroy() {
+        if (::soundEngine.isInitialized) soundEngine.release()
         roomHub.stopAll()
         if (::webView.isInitialized) {
             webView.destroy()
